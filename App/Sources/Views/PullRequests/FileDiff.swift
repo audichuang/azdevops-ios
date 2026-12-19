@@ -61,6 +61,15 @@ struct PullRequestFilesList: View {
     }
 }
 
+private extension ChangeEntry {
+    var changeTypes: Set<String> {
+        Set(changeType.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+    }
+    var isAdd: Bool { changeTypes.contains("add") }
+    var isDelete: Bool { changeTypes.contains("delete") }
+    var isRename: Bool { changeTypes.contains("rename") }
+}
+
 struct FileRow: View {
     let change: ChangeEntry
     let comments: Int
@@ -68,11 +77,18 @@ struct FileRow: View {
         let path = change.item.path ?? ""
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let dir = String(path.dropLast(name.count))
+        let subtitle: String = if change.isDelete {
+            dir.isEmpty ? "已刪除" : "已刪除 · \(dir)"
+        } else if change.isRename, let original = change.originalPath {
+            "從 \(original) 改名"
+        } else {
+            dir
+        }
         HStack(spacing: 12) {
             Image(systemName: icon).foregroundStyle(tint).frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(change.originalPath.map { "從 \($0) 改名" } ?? dir).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             }
             Spacer()
             if comments > 0 { Label("\(comments)", systemImage: "bubble.left").font(.caption).foregroundStyle(.secondary) }
@@ -84,15 +100,15 @@ struct FileRow: View {
     }
 
     private var icon: String {
-        if change.changeType.contains("add") { return "plus.square.fill" }
-        if change.changeType.contains("delete") { return "minus.square.fill" }
-        if change.changeType.contains("rename") { return "arrow.right.square.fill" }
+        if change.isAdd { return "plus.square.fill" }
+        if change.isDelete { return "minus.square.fill" }
+        if change.isRename { return "arrow.right.square.fill" }
         return "pencil.line"
     }
     private var tint: Color {
-        if change.changeType.contains("add") { return .green }
-        if change.changeType.contains("delete") { return .red }
-        if change.changeType.contains("rename") { return .purple }
+        if change.isAdd { return .green }
+        if change.isDelete { return .red }
+        if change.isRename { return .purple }
         return .orange
     }
 }
@@ -178,7 +194,7 @@ struct FileDiffView: View {
             async let newText = newCommit.asyncMap { try await client.fileText(repositoryId: repo, project: project, path: path, commit: $0) } ?? nil
             async let oldText = oldCommit.asyncMap { try await client.fileText(repositoryId: repo, project: project, path: change.originalPath ?? path, commit: $0) } ?? nil
             let (n, o) = try await (newText, oldText)
-            lines = .loaded(computeDiff(old: change.changeType.contains("add") ? "" : (o ?? ""), new: change.changeType.contains("delete") ? "" : (n ?? "")))
+            lines = .loaded(computeDiff(old: change.isAdd ? "" : (o ?? ""), new: change.isDelete ? "" : (n ?? "")))
         } catch { lines = .failed(error) }
     }
 }
