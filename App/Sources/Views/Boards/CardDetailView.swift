@@ -1,0 +1,491 @@
+import SwiftUI
+import AzDevOpsKit
+
+struct CardDetailView: View {
+    let initialItem: WorkItem
+    let fallbackProject: String
+    let typeInfo: WorkItemTypeInfo?
+    let typeColor: Color
+    let typeSymbol: String
+    let stateColorProvider: (String, String) -> Color
+    let onUpdated: (WorkItem, Bool) -> Void
+    var isInspector: Bool = false
+    var onClose: (() -> Void)? = nil
+
+    @Environment(Session.self) private var session
+    @State private var model: CardDetailModel
+    @State private var editingField: EditingField?
+    @State private var showCommentComposer = false
+
+    struct EditingField: Identifiable, Hashable {
+        let descriptor: RichTextFieldDescriptor
+        let initialText: String
+        var id: String { descriptor.id }
+    }
+
+    init(
+        item: WorkItem,
+        fallbackProject: String,
+        typeInfo: WorkItemTypeInfo?,
+        typeColor: Color,
+        typeSymbol: String,
+        stateColorProvider: @escaping (String, String) -> Color,
+        onUpdated: @escaping (WorkItem, Bool) -> Void,
+        isInspector: Bool = false,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.initialItem = item
+        self.fallbackProject = fallbackProject
+        self.typeInfo = typeInfo
+        self.typeColor = typeColor
+        self.typeSymbol = typeSymbol
+        self.stateColorProvider = stateColorProvider
+        self.onUpdated = onUpdated
+        self.isInspector = isInspector
+        self.onClose = onClose
+        _model = State(initialValue: CardDetailModel(item: item))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                headerSection
+                metadataCard
+
+                if let error = model.error {
+                    ErrorBanner(error: error) { Task { await reload() } }
+                } else if model.loading {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                } else {
+                    richTextSections
+                    commentsSection
+                }
+            }
+            .padding()
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
+        .navigationTitle(Text(verbatim: "#\(model.item.id)"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isInspector { toolbar }
+        }
+        .refreshable { await reload() }
+        .task(id: initialItem.id) { await reload() }
+        .sheet(item: $editingField) { target in
+            MarkdownFieldEditorSheet(
+                title: target.descriptor.title,
+                initialText: target.initialText
+            ) { newText in
+                guard let client = session.client else { return }
+                let updated = try await model.saveMarkdownFieldThrowing(target.descriptor.referenceName, text: newText, client: client)
+                onUpdated(updated, false)
+            }
+        }
+        .sheet(isPresented: $showCommentComposer) {
+            WorkItemCommentComposer { markdown in
+                guard let client = session.client else { return }
+                try await model.addComment(markdown, client: client, fallbackProject: fallbackProject)
+            }
+        }
+        .alert(
+            "操作未送出",
+            isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })
+        ) {
+            Button("好") {}
+        } message: {
+            Text(model.actionError ?? "")
+        }
+    }
+
+    private func reload() async {
+        guard let client = session.client else { return }
+        await model.load(client, fallbackProject: fallbackProject, cachedTypeInfo: typeInfo)
+    }
+
+    // MARK: Header
+
+    private var headerSection: some View {
+        let item = model.item
+        return VStack(alignment: .leading, spacing: 12) {
+            if isInspector {
+                HStack(spacing: 10) {
+                    Pill(text: item.type, systemImage: typeSymbol, tint: typeColor)
+                    Text(verbatim: "#\(item.id)")
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let url = webURL {
+                        ShareLink(item: url) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.subheadline.weight(.medium))
+                                .frame(width: 30, height: 30)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel("分享連結")
+                    }
+                    if let onClose {
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 30, height: 30)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityLabel("關閉")
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                if !isInspector {
+                    Pill(text: item.type, systemImage: typeSymbol, tint: typeColor)
+                    Text(verbatim: "#\(item.id)")
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                stateMenu
+                if isInspector { Spacer() }
+            }
+
+            Text(item.title)
+                .font(.title2.bold())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !item.tags.isEmpty {
+                FlowRow(spacing: 6) {
+                    ForEach(item.tags, id: \.self) { tag in
+                        Pill(text: tag, systemImage: "tag", tint: .indigo)
+                    }
+                }
+            }
+        }
+    }
+
+    private var stateMenu: some View {
+        let current = model.item.state
+        let tint = stateColorProvider(current, model.item.type)
+        let choices = model.states.isEmpty ? [current] : model.states.map(\.name)
+
+        return Menu {
+            ForEach(choices, id: \.self) { stateName in
+                Button {
+                    Task {
+                        guard let client = session.client else { return }
+                        if let updated = await model.changeState(to: stateName, client: client) {
+                            onUpdated(updated, true)
+                        }
+                    }
+                } label: {
+                    if stateName == current {
+                        Label(stateName, systemImage: "checkmark")
+                    } else {
+                        Text(stateName)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Circle().fill(tint).frame(width: 8, height: 8)
+                Text(current).font(.caption.weight(.semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .foregroundStyle(tint)
+            .background(tint.opacity(0.14), in: .capsule)
+        }
+        .accessibilityLabel("狀態：\(current)")
+    }
+
+    // MARK: Metadata
+
+    private var metadataCard: some View {
+        Card(title: "資訊") {
+            VStack(spacing: 10) {
+                metaRow("負責人") {
+                    if let assignee = model.item.assignedTo {
+                        HStack(spacing: 8) {
+                            Avatar(identity: assignee, size: 22)
+                            Text(assignee.displayName).font(.subheadline)
+                        }
+                    } else {
+                        Text("未指派").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if let area = model.areaPath, !area.isEmpty {
+                    Divider()
+                    metaRow("區域") {
+                        Text(area).font(.subheadline).multilineTextAlignment(.trailing)
+                    }
+                }
+                if let iteration = model.iterationPath, !iteration.isEmpty {
+                    Divider()
+                    metaRow("疊代") {
+                        Text(iteration).font(.subheadline).multilineTextAlignment(.trailing)
+                    }
+                }
+                if model.priority != nil || model.effort != nil {
+                    Divider()
+                    metaRow("優先與點數") {
+                        HStack(spacing: 6) {
+                            if let p = model.priority {
+                                Pill(text: "P\(p)", tint: p == 1 ? .red : (p == 2 ? .orange : .secondary))
+                            }
+                            if let e = model.effort, e > 0 {
+                                let formatted = e.rounded() == e ? "\(Int(e)) 點" : String(format: "%.1f 點", e)
+                                Pill(text: formatted, tint: .secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func metaRow<V: View>(_ label: String, @ViewBuilder value: () -> V) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            value()
+        }
+    }
+
+    // MARK: Rich text fields
+
+    @ViewBuilder
+    private var richTextSections: some View {
+        let fields = model.presentRichTextFields
+        if fields.isEmpty {
+            Card(title: "描述") {
+                Text("沒有描述").foregroundStyle(.secondary)
+            }
+        } else {
+            ForEach(fields, id: \.descriptor.id) { entry in
+                richTextCard(entry.descriptor, text: entry.text, isMarkdown: entry.isMarkdown)
+            }
+        }
+    }
+
+    private func richTextCard(_ descriptor: RichTextFieldDescriptor, text: String, isMarkdown: Bool) -> some View {
+        Card(title: descriptor.title) {
+            VStack(alignment: .leading, spacing: 10) {
+                RichTextView(
+                    text: text,
+                    format: isMarkdown ? .markdown : .html,
+                    onToggleTask: isMarkdown ? { line, checked in
+                        Task {
+                            guard let client = session.client else { return }
+                            if let updated = await model.toggleCheckbox(field: descriptor.referenceName, line: line, checked: checked, client: client) {
+                                onUpdated(updated, false)
+                            }
+                        }
+                    } : nil
+                )
+                if !isMarkdown {
+                    Label("HTML 欄位，請在網頁版編輯", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if isMarkdown {
+                Button {
+                    editingField = EditingField(descriptor: descriptor, initialText: text)
+                } label: {
+                    Label("編輯", systemImage: "pencil")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.top, 15)
+                .padding(.trailing, 16)
+            }
+        }
+    }
+
+    // MARK: Comments
+
+    private var commentsSection: some View {
+        Card(title: "留言", trailing: model.comments.isEmpty ? nil : "\(model.comments.count) 則") {
+            if model.comments.isEmpty {
+                Text("還沒有留言").foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(model.comments) { comment in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Avatar(identity: comment.createdBy, size: 26)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(comment.createdBy.displayName).font(.subheadline.weight(.semibold))
+                                    Text(comment.createdDate.relative).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            RichTextView(
+                                text: comment.text,
+                                format: comment.isMarkdown ? .markdown : .html,
+                                compact: true
+                            )
+                        }
+                        .padding(12)
+                        .background(.fill.quinary, in: .rect(cornerRadius: 14))
+                    }
+                }
+            }
+
+            Button {
+                showCommentComposer = true
+            } label: {
+                Label("新增留言", systemImage: "plus.bubble")
+            }
+            .buttonStyle(.bordered)
+            .padding(.top, 4)
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if let url = webURL {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: url) {
+                    Label("分享連結", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+        if let onClose {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("關閉", systemImage: "xmark", action: onClose)
+            }
+        }
+    }
+
+    private var webURL: URL? {
+        guard let client = session.client else { return nil }
+        let project = model.projectName(fallback: fallbackProject)
+        guard !project.isEmpty else { return nil }
+        return client.base.appending(path: project).appending(path: "_workitems/edit/\(model.item.id)")
+    }
+}
+
+// MARK: Editors
+
+private struct MarkdownFieldEditorSheet: View {
+    let title: String
+    let initialText: String
+    let onSave: (String) async throws -> Void
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var busy = false
+    @State private var error: String?
+
+    init(title: String, initialText: String, onSave: @escaping (String) async throws -> Void) {
+        self.title = title
+        self.initialText = initialText
+        self.onSave = onSave
+        _text = State(initialValue: initialText)
+    }
+
+    var body: some View {
+        NavigationStack {
+            MarkdownEditor(text: $text)
+                .padding()
+                .navigationTitle("編輯\(title)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消", role: .cancel) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("儲存") {
+                            Task { await save() }
+                        }
+                        .disabled(busy || text == initialText)
+                    }
+                }
+                .alert("儲存失敗", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                    Button("好") {}
+                } message: {
+                    Text(error ?? "")
+                }
+        }
+        .interactiveDismissDisabled(text != initialText)
+    }
+
+    private func save() async {
+        if session.isDemo {
+            error = "示範資料不會送出變更。"
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            try await onSave(text)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct WorkItemCommentComposer: View {
+    let onSubmit: (String) async throws -> Void
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            MarkdownEditor(text: $text, placeholder: "用 Markdown 撰寫留言…")
+                .padding()
+                .navigationTitle("新增留言")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消", role: .cancel) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("送出") {
+                            Task { await submit() }
+                        }
+                        .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .alert("送出失敗", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                    Button("好") {}
+                } message: {
+                    Text(error ?? "")
+                }
+        }
+        .interactiveDismissDisabled(!text.isEmpty)
+    }
+
+    private func submit() async {
+        if session.isDemo {
+            error = "示範資料不會送出變更。"
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            try await onSubmit(text)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

@@ -1,0 +1,289 @@
+import SwiftUI
+import Observation
+import AzDevOpsKit
+
+@MainActor @Observable
+final class BoardsModel {
+    var projects: [Project] = []
+    var teams: [Team] = []
+    var backlogs: [BacklogLevel] = []
+
+    var selectedProject: Project?
+    var selectedTeam: Team?
+    var selectedBacklog: BacklogLevel?
+
+    var boardState: Loadable<BoardContent> = .loading
+    var workItemTypes: [String: WorkItemTypeInfo] = [:]
+    var selectedCard: WorkItem?
+    var moveError: String?
+    var demoNotice: String?
+
+    private var didHandleLaunchCard = false
+    private var noticeTask: Task<Void, Never>?
+
+    private func key(_ suffix: String, org: String) -> String { "boards.\(org).\(suffix)" }
+
+    func bootstrap(client: AzureClient, visibleProjectIds: Set<String>) async {
+        boardState = .loading
+        do {
+            let fetched = try await client.projects()
+            let filtered = visibleProjectIds.isEmpty ? fetched : fetched.filter { visibleProjectIds.contains($0.id) }
+            projects = filtered.isEmpty ? fetched : filtered
+            guard !projects.isEmpty else {
+                teams = []; backlogs = []; selectedProject = nil; selectedTeam = nil; selectedBacklog = nil
+                return
+            }
+            let savedId = UserDefaults.standard.string(forKey: key("projectId", org: client.organization))
+            let project = projects.first { $0.id == savedId } ?? projects[0]
+            await selectProject(project, client: client, initial: true)
+        } catch {
+            if !(error is CancellationError) { boardState = .failed(error) }
+        }
+    }
+
+    func selectProject(_ project: Project, client: AzureClient, initial: Bool = false) async {
+        selectedProject = project
+        UserDefaults.standard.set(project.id, forKey: key("projectId", org: client.organization))
+        teams = []; backlogs = []; selectedTeam = nil; selectedBacklog = nil
+        boardState = .loading
+        do {
+            async let fetchedTeams = client.teams(project: project.id)
+            async let fetchedTypes = try? client.workItemTypes(project: project.id)
+            let teamList = try await fetchedTeams.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            let typeList = await fetchedTypes ?? []
+            teams = teamList
+            workItemTypes = Dictionary(typeList.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+
+            guard !teams.isEmpty else { return }
+            let savedId = initial ? UserDefaults.standard.string(forKey: key("teamId", org: client.organization)) : nil
+            let team = teams.first { $0.id == savedId }
+                ?? teams.first { $0.id == project.defaultTeam?.id }
+                ?? teams[0]
+            await selectTeam(team, client: client, initial: initial)
+        } catch {
+            if !(error is CancellationError) { boardState = .failed(error) }
+        }
+    }
+
+    func selectTeam(_ team: Team, client: AzureClient, initial: Bool = false) async {
+        guard let project = selectedProject else { return }
+        selectedTeam = team
+        UserDefaults.standard.set(team.id, forKey: key("teamId", org: client.organization))
+        backlogs = []; selectedBacklog = nil
+        boardState = .loading
+        do {
+            backlogs = try await client.backlogs(project: project.id, team: team.id)
+            guard !backlogs.isEmpty else { return }
+            let savedId = initial ? UserDefaults.standard.string(forKey: key("backlogId", org: client.organization)) : nil
+            let backlog = backlogs.first { $0.id == savedId }
+                ?? backlogs.first { $0.id == "Microsoft.RequirementCategory" }
+                ?? backlogs.last!
+            await selectBacklog(backlog, client: client)
+        } catch {
+            if !(error is CancellationError) { boardState = .failed(error) }
+        }
+    }
+
+    func selectBacklog(_ backlog: BacklogLevel, client: AzureClient) async {
+        selectedBacklog = backlog
+        UserDefaults.standard.set(backlog.id, forKey: key("backlogId", org: client.organization))
+        await loadBoard(client: client, resetToLoading: true)
+    }
+
+    func loadBoard(client: AzureClient, resetToLoading: Bool = false) async {
+        guard let project = selectedProject, let team = selectedTeam, let backlog = selectedBacklog else { return }
+        if resetToLoading || boardState.value == nil { boardState = .loading }
+        do {
+            let content = try await client.boardContent(project: project.id, team: team.id, backlog: backlog)
+            boardState = .loaded(content)
+            if let current = selectedCard, let refreshed = content.items.first(where: { $0.id == current.id }) {
+                selectedCard = refreshed
+            }
+            handleLaunchCardIfNeeded(in: content.items)
+        } catch {
+            if !(error is CancellationError) { boardState = .failed(error) }
+        }
+    }
+
+    private func handleLaunchCardIfNeeded(in items: [WorkItem]) {
+        guard !didHandleLaunchCard else { return }
+        didHandleLaunchCard = true
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-openCard"), i + 1 < args.count, let id = Int(args[i + 1]) {
+            selectedCard = items.first { $0.id == id }
+        }
+    }
+
+    // MARK: Grouping & filtering
+
+    var content: BoardContent? { boardState.value }
+
+    var hasSwimlanes: Bool {
+        guard let rows = content?.board.rows else { return false }
+        return rows.count > 1
+    }
+
+    var swimlanes: [BoardRow] {
+        guard let rows = content?.board.rows, rows.count > 1 else { return [] }
+        return rows
+    }
+
+    func laneDisplayName(_ row: BoardRow) -> String {
+        let trimmed = row.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "預設" : trimmed
+    }
+
+    func columnName(of item: WorkItem, on board: Board) -> String {
+        if let col = board.column(of: item), board.columns.contains(where: { $0.name == col }) { return col }
+        if let col = board.columns.first(where: { $0.stateMappings[item.type] == item.state }) { return col.name }
+        return board.columns.first?.name ?? ""
+    }
+
+    func matchesLane(_ item: WorkItem, row: BoardRow, on board: Board) -> Bool {
+        let itemLane = board.lane(of: item) ?? ""
+        let rowLane = row.name ?? ""
+        if itemLane == rowLane { return true }
+        if rowLane.isEmpty {
+            let knownNames = Set((board.rows ?? []).compactMap(\.name).filter { !$0.isEmpty })
+            return !knownNames.contains(itemLane)
+        }
+        return false
+    }
+
+    func filteredItems(search: String) -> [WorkItem] {
+        guard let items = content?.items else { return [] }
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return items }
+        return items.filter { item in
+            item.title.lowercased().contains(q)
+                || "#\(item.id)".contains(q)
+                || item.tags.contains { $0.lowercased().contains(q) }
+                || (item.assignedTo?.displayName.lowercased().contains(q) ?? false)
+                || item.type.lowercased().contains(q)
+        }
+    }
+
+    func cards(in column: BoardColumn, done: Bool? = nil, lane: BoardRow? = nil, search: String) -> [WorkItem] {
+        guard let board = content?.board else { return [] }
+        return filteredItems(search: search).filter { item in
+            guard columnName(of: item, on: board) == column.name else { return false }
+            if let done, column.isSplit == true, board.isDone(item) != done { return false }
+            if let lane, hasSwimlanes, !matchesLane(item, row: lane, on: board) { return false }
+            return true
+        }
+    }
+
+    func totalCount(in column: BoardColumn) -> Int {
+        guard let content else { return 0 }
+        return content.items.filter { columnName(of: $0, on: content.board) == column.name }.count
+    }
+
+    func totalCount(in lane: BoardRow, search: String) -> Int {
+        guard let board = content?.board else { return 0 }
+        return filteredItems(search: search).filter { matchesLane($0, row: lane, on: board) }.count
+    }
+
+    func isOverLimit(_ column: BoardColumn) -> Bool {
+        guard let limit = column.itemLimit, limit > 0 else { return false }
+        return totalCount(in: column) > limit
+    }
+
+    // MARK: Work item type styling
+
+    func typeInfo(for typeName: String) -> WorkItemTypeInfo? {
+        workItemTypes[typeName.lowercased()]
+    }
+
+    func typeColor(for typeName: String) -> Color {
+        if let hex = typeInfo(for: typeName)?.color, let color = Color(hex: hex) { return color }
+        switch typeName.lowercased() {
+        case "bug": return Color(red: 0.80, green: 0.16, blue: 0.24)
+        case "user story", "product backlog item": return Color(red: 0.0, green: 0.61, blue: 0.80)
+        case "feature": return .purple
+        case "epic": return .orange
+        case "task": return Color(red: 0.95, green: 0.72, blue: 0.07)
+        default: return .blue
+        }
+    }
+
+    func typeSymbol(for typeName: String) -> String {
+        switch typeName.lowercased() {
+        case "bug": "ladybug.fill"
+        case "user story", "product backlog item": "book.closed.fill"
+        case "feature": "trophy.fill"
+        case "epic": "crown.fill"
+        case "task": "checkmark.square.fill"
+        case "issue": "exclamationmark.circle.fill"
+        default: "square.fill"
+        }
+    }
+
+    func stateColor(for stateName: String, type typeName: String) -> Color {
+        if let hex = typeInfo(for: typeName)?.states?.first(where: { $0.name.caseInsensitiveCompare(stateName) == .orderedSame })?.color,
+           let color = Color(hex: hex) {
+            return color
+        }
+        switch stateName.lowercased() {
+        case "new", "to do", "proposed": return .secondary
+        case "active", "doing", "in progress", "committed": return .blue
+        case "resolved", "in review": return .orange
+        case "closed", "done", "completed": return .green
+        default: return .secondary
+        }
+    }
+
+    // MARK: Optimistic moves & local updates
+
+    func move(cardId: Int, to column: BoardColumn, done: Bool = false, lane: BoardRow? = nil, client: AzureClient) async {
+        guard let previous = content, let index = previous.items.firstIndex(where: { $0.id == cardId }) else { return }
+        let item = previous.items[index]
+        let board = previous.board
+
+        let currentCol = columnName(of: item, on: board)
+        let currentDone = board.isDone(item)
+        let targetDone = column.isSplit == true ? done : false
+        let currentLane = board.lane(of: item) ?? ""
+        let targetLane = lane.map { $0.name ?? "" } ?? currentLane
+
+        if currentCol == column.name && currentDone == targetDone && currentLane == targetLane {
+            return
+        }
+
+        let optimistic = item.moved(on: board, to: column, done: targetDone, lane: lane)
+        var updatedItems = previous.items
+        updatedItems[index] = optimistic
+        boardState = .loaded(BoardContent(board: board, items: updatedItems, backlog: previous.backlog))
+        if selectedCard?.id == item.id { selectedCard = optimistic }
+
+        if client.organization == DemoTransport.organization {
+            showDemoNotice("示範資料不會送出變更。")
+            return
+        }
+
+        do {
+            let serverItem = try await client.moveCard(item, board: board, to: column, done: targetDone, lane: lane)
+            replaceItem(serverItem)
+        } catch {
+            boardState = .loaded(previous)
+            if selectedCard?.id == item.id { selectedCard = item }
+            moveError = error.localizedDescription
+        }
+    }
+
+    func replaceItem(_ updated: WorkItem) {
+        guard let current = content, let idx = current.items.firstIndex(where: { $0.id == updated.id }) else { return }
+        var items = current.items
+        items[idx] = updated
+        boardState = .loaded(BoardContent(board: current.board, items: items, backlog: current.backlog))
+        if selectedCard?.id == updated.id { selectedCard = updated }
+    }
+
+    private func showDemoNotice(_ message: String) {
+        demoNotice = message
+        noticeTask?.cancel()
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(2.8))
+            if !Task.isCancelled { demoNotice = nil }
+        }
+    }
+}

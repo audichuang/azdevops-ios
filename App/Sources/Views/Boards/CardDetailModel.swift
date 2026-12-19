@@ -1,0 +1,150 @@
+import Foundation
+import Observation
+import AzDevOpsKit
+
+struct RichTextFieldDescriptor: Identifiable, Hashable {
+    let referenceName: String
+    let title: String
+    var id: String { referenceName }
+
+    static let supported: [RichTextFieldDescriptor] = [
+        .init(referenceName: "System.Description", title: "描述"),
+        .init(referenceName: "Microsoft.VSTS.Common.AcceptanceCriteria", title: "驗收條件"),
+        .init(referenceName: "Microsoft.VSTS.TCM.ReproSteps", title: "重現步驟"),
+    ]
+}
+
+@MainActor @Observable
+final class CardDetailModel {
+    var item: WorkItem
+    var comments: [WorkItemComment] = []
+    var states: [WorkItemTypeInfo.StateInfo] = []
+    var loading = true
+    var error: Error?
+    var actionError: String?
+
+    init(item: WorkItem) {
+        self.item = item
+    }
+
+    var areaPath: String? { item.string("System.AreaPath") }
+    var iterationPath: String? { item.string("System.IterationPath") }
+    var priority: Int? { item.fields["Microsoft.VSTS.Common.Priority"]?.double.map(Int.init) }
+    var effort: Double? {
+        item.fields["Microsoft.VSTS.Scheduling.StoryPoints"]?.double
+            ?? item.fields["Microsoft.VSTS.Scheduling.Effort"]?.double
+    }
+
+    var presentRichTextFields: [(descriptor: RichTextFieldDescriptor, text: String, isMarkdown: Bool)] {
+        RichTextFieldDescriptor.supported.compactMap { desc in
+            guard let text = item.string(desc.referenceName),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return (desc, text, item.isMarkdown(desc.referenceName))
+        }
+    }
+
+    func projectName(fallback: String) -> String {
+        let p = item.project
+        return p.isEmpty ? fallback : p
+    }
+
+    func load(_ client: AzureClient, fallbackProject: String, cachedTypeInfo: WorkItemTypeInfo?) async {
+        error = nil
+        do {
+            let project = projectName(fallback: fallbackProject)
+            async let fullItemTask = client.workItem(item.id)
+            async let commentsTask = (try? client.comments(workItem: item.id, project: project)) ?? []
+            let full = try await fullItemTask
+            let loadedComments = await commentsTask
+            item = full
+            comments = loadedComments
+
+            if let cached = cachedTypeInfo?.states, !cached.isEmpty {
+                states = cached
+            } else {
+                let resolvedProject = projectName(fallback: fallbackProject)
+                if !resolvedProject.isEmpty, !full.type.isEmpty {
+                    let fetched = (try? await client.workItemTypeStates(project: resolvedProject, type: full.type)) ?? []
+                    states = fetched
+                }
+            }
+        } catch {
+            if !(error is CancellationError) { self.error = error }
+        }
+        loading = false
+    }
+
+    func toggleCheckbox(field: String, line: Int, checked: Bool, client: AzureClient) async -> WorkItem? {
+        guard let current = item.string(field),
+              let updatedText = toggleTask(in: current, line: line, checked: checked) else { return nil }
+        return await saveMarkdownField(field, text: updatedText, client: client)
+    }
+
+    func saveMarkdownField(_ field: String, text: String, client: AzureClient) async -> WorkItem? {
+        actionError = nil
+        if client.organization == DemoTransport.organization {
+            actionError = "示範資料不會送出變更。"
+            return nil
+        }
+        var ops: [PatchOp] = []
+        if let rev = item.rev { ops.append(.test(rev: rev)) }
+        ops.append(PatchOp("replace", "/fields/\(field)", .string(text)))
+        return await patchItem(ops, client: client)
+    }
+
+    func saveMarkdownFieldThrowing(_ field: String, text: String, client: AzureClient) async throws -> WorkItem {
+        var ops: [PatchOp] = []
+        if let rev = item.rev { ops.append(.test(rev: rev)) }
+        ops.append(PatchOp("replace", "/fields/\(field)", .string(text)))
+        do {
+            let updated = try await client.updateWorkItem(item.id, ops)
+            item = updated
+            return updated
+        } catch let e as APIError where e.statusCode == 412 {
+            if let fresh = try? await client.workItem(item.id) { item = fresh }
+            throw NSError(domain: "AzDevOps", code: 412, userInfo: [NSLocalizedDescriptionKey: "此工作項目已被別人更新，已重新整理，請再試一次。"])
+        }
+    }
+
+    func changeState(to newState: String, client: AzureClient) async -> WorkItem? {
+        guard newState != item.state else { return nil }
+        actionError = nil
+        if client.organization == DemoTransport.organization {
+            actionError = "示範資料不會送出變更。"
+            return nil
+        }
+        var ops: [PatchOp] = []
+        if let rev = item.rev { ops.append(.test(rev: rev)) }
+        ops.append(PatchOp("replace", "/fields/System.State", .string(newState)))
+        return await patchItem(ops, client: client)
+    }
+
+    func addComment(_ markdown: String, client: AzureClient, fallbackProject: String) async throws {
+        let project = projectName(fallback: fallbackProject)
+        _ = try await client.addComment(workItem: item.id, project: project, markdown: markdown)
+        comments = try await client.comments(workItem: item.id, project: project)
+    }
+
+    private func patchItem(_ ops: [PatchOp], client: AzureClient) async -> WorkItem? {
+        do {
+            let updated = try await client.updateWorkItem(item.id, ops)
+            item = updated
+            return updated
+        } catch let e as APIError where e.typeKey == "RuleValidationException" || e.statusCode == 412 {
+            if let fresh = try? await client.workItem(item.id) { item = fresh }
+            actionError = e.statusCode == 412
+                ? "此工作項目已被別人更新，已重新整理，請再試一次。"
+                : e.localizedDescription
+            return nil
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
+}
+
+private extension APIError {
+    var statusCode: Int? {
+        if case let .http(status, _, _) = self { status } else { nil }
+    }
+}

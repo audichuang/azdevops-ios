@@ -16,7 +16,19 @@ struct RootView: View {
 
 struct MainTabs: View {
     enum Tab: Hashable { case pullRequests, boards, settings }
-    @State private var tab: Tab = .pullRequests
+    @State private var tab: Tab = Self.initialTab
+
+    private static var initialTab: Tab {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-tab"), i + 1 < args.count {
+            switch args[i + 1].lowercased() {
+            case "boards": return .boards
+            case "settings": return .settings
+            default: return .pullRequests
+            }
+        }
+        return .pullRequests
+    }
 
     var body: some View {
         TabView(selection: $tab) {
