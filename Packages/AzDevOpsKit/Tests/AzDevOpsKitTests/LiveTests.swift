@@ -6,6 +6,7 @@ import Testing
 /// Expects the data created by the seed scripts (projects "Mobile App" and "Platform").
 private let env = ProcessInfo.processInfo.environment
 private let live = env["AZ_LIVE_ORG"] != nil && env["AZ_LIVE_PAT"] != nil
+private let liveWrite = live && env["AZ_LIVE_WRITE_ORG"].map { !$0.isEmpty && $0 == env["AZ_LIVE_ORG"] } == true
 
 @Suite(.serialized, .enabled(if: live)) struct LiveTests {
     let client = AzureClient(organization: env["AZ_LIVE_ORG"] ?? "", token: env["AZ_LIVE_PAT"] ?? "")
@@ -115,8 +116,17 @@ private let live = env["AZ_LIVE_ORG"] != nil && env["AZ_LIVE_PAT"] != nil
     }
 
     /// Mutates the org: adds a thread to the "perf" PR and toggles a task in work item 11 (and back).
-    @Test func writeRoundTrip() async throws {
+    @Test(.enabled(if: liveWrite)) func writeRoundTrip() async throws {
+        // Verify seed markers before performing any write so a misconfigured org is never mutated.
+        let projects = try await client.projects()
+        try #require(projects.contains { $0.name == "Mobile App" }, "Seed project 'Mobile App' missing")
         let target = try await pr(titled: "Perf: cache")
+        let field = "System.Description"
+        let before = try await client.workItem(11)
+        try #require(before.isMarkdown(field), "Work item 11 Description must be Markdown")
+        let text = try #require(before.string(field))
+        try #require(text.contains("- [ ] Build"), "Work item 11 Description missing '- [ ] Build'")
+
         let stamp = UUID().uuidString.prefix(6)
         let thread = try await client.createThread(target, markdown: "Live test **\(stamp)**")
         let first = try #require(thread.comments.first)
@@ -128,11 +138,6 @@ private let live = env["AZ_LIVE_ORG"] != nil && env["AZ_LIVE_PAT"] != nil
         let after = try #require(try await client.threads(target).first { $0.id == thread.id })
         #expect(after.threadStatus == .fixed && after.comments.count == 2)
 
-        let field = "System.Description"
-        let before = try await client.workItem(11)
-        #expect(before.isMarkdown(field))
-        let text = try #require(before.string(field))
-        #expect(text.contains("- [ ] Build"))
         let toggled = try await client.updateWorkItem(11, [.test(rev: try #require(before.rev)), .set(field, text.replacingOccurrences(of: "- [ ] Build", with: "- [x] Build"))])
         #expect(toggled.string(field)?.contains("- [x] Build") == true)
         #expect(toggled.isMarkdown(field), "format must stay markdown")
