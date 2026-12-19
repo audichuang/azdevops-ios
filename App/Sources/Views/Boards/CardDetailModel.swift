@@ -27,6 +27,8 @@ struct FieldConflictError: LocalizedError, Equatable {
 final class CardDetailModel {
     var item: WorkItem
     var comments: [WorkItemComment] = []
+    var commentsError: Error?
+    var loadingComments = false
     var states: [WorkItemTypeInfo.StateInfo] = []
     var loading = true
     var error: Error?
@@ -59,14 +61,24 @@ final class CardDetailModel {
 
     func load(_ client: AzureClient, fallbackProject: String, cachedTypeInfo: WorkItemTypeInfo?) async {
         error = nil
+        commentsError = nil
         do {
             let project = projectName(fallback: fallbackProject)
             async let fullItemTask = client.workItem(item.id)
-            async let commentsTask = (try? client.comments(workItem: item.id, project: project)) ?? []
+            async let commentsResult: Result<[WorkItemComment], Error> = {
+                do { return .success(try await client.comments(workItem: item.id, project: project)) }
+                catch { return .failure(error) }
+            }()
             let full = try await fullItemTask
-            let loadedComments = await commentsTask
+            let loadedComments = await commentsResult
             item = full
-            comments = loadedComments
+            switch loadedComments {
+            case let .success(list):
+                comments = list
+                commentsError = nil
+            case let .failure(err):
+                if !(err is CancellationError) { commentsError = err }
+            }
 
             if let cached = cachedTypeInfo?.states, !cached.isEmpty {
                 states = cached
@@ -81,6 +93,18 @@ final class CardDetailModel {
             if !(error is CancellationError) { self.error = error }
         }
         loading = false
+    }
+
+    func reloadComments(_ client: AzureClient, fallbackProject: String) async {
+        loadingComments = true
+        commentsError = nil
+        defer { loadingComments = false }
+        do {
+            let project = projectName(fallback: fallbackProject)
+            comments = try await client.comments(workItem: item.id, project: project)
+        } catch {
+            if !(error is CancellationError) { commentsError = error }
+        }
     }
 
     func toggleCheckbox(field: String, line: Int, checked: Bool, client: AzureClient) async -> WorkItem? {
@@ -133,8 +157,14 @@ final class CardDetailModel {
 
     func addComment(_ markdown: String, client: AzureClient, fallbackProject: String) async throws {
         let project = projectName(fallback: fallbackProject)
-        _ = try await client.addComment(workItem: item.id, project: project, markdown: markdown)
-        comments = try await client.comments(workItem: item.id, project: project)
+        let created = try await client.addComment(workItem: item.id, project: project, markdown: markdown)
+        if !comments.contains(where: { $0.id == created.id }) {
+            comments.append(created)
+        }
+        if let refreshed = try? await client.comments(workItem: item.id, project: project) {
+            comments = refreshed
+            commentsError = nil
+        }
     }
 
     private func patchItem(_ ops: [PatchOp], client: AzureClient) async -> WorkItem? {

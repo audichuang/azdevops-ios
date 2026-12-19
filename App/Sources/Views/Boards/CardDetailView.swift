@@ -332,9 +332,29 @@ struct CardDetailView: View {
 
     private var commentsSection: some View {
         Card(title: "留言", trailing: model.comments.isEmpty ? nil : "\(model.comments.count) 則") {
-            if model.comments.isEmpty {
+            if model.loadingComments && model.comments.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            } else if let commentsError = model.commentsError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("無法載入留言：\(commentsError.localizedDescription)", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("重試") {
+                        Task {
+                            guard let client = session.client else { return }
+                            await model.reloadComments(client, fallbackProject: fallbackProject)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            } else if model.comments.isEmpty {
                 Text("還沒有留言").foregroundStyle(.secondary)
-            } else {
+            }
+
+            if !model.comments.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(model.comments) { comment in
                         VStack(alignment: .leading, spacing: 8) {
