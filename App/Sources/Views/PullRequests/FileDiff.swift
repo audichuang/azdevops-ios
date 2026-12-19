@@ -1,47 +1,6 @@
 import SwiftUI
 import AzDevOpsKit
 
-struct DiffLine: Identifiable, Hashable {
-    enum Kind { case context, added, removed, gap }
-    let id: Int
-    let kind: Kind
-    let oldNumber: Int?
-    let newNumber: Int?
-    let text: String
-}
-
-/// Line diff on device (the web UI's diff provider is an internal endpoint). Unchanged runs collapse to gaps.
-func computeDiff(old: String, new: String, context: Int = 3) -> [DiffLine] {
-    let a = old.isEmpty ? [] : old.components(separatedBy: "\n")
-    let b = new.isEmpty ? [] : new.components(separatedBy: "\n")
-    let diff = b.difference(from: a)
-    var removed = Set<Int>(), inserted = Set<Int>()
-    for c in diff {
-        switch c { case let .remove(o, _, _): removed.insert(o); case let .insert(o, _, _): inserted.insert(o) }
-    }
-    var full: [DiffLine] = []
-    var i = 0, j = 0, id = 0
-    while i < a.count || j < b.count {
-        if i < a.count, removed.contains(i) { full.append(.init(id: id, kind: .removed, oldNumber: i + 1, newNumber: nil, text: a[i])); i += 1 }
-        else if j < b.count, inserted.contains(j) { full.append(.init(id: id, kind: .added, oldNumber: nil, newNumber: j + 1, text: b[j])); j += 1 }
-        else if i < a.count, j < b.count { full.append(.init(id: id, kind: .context, oldNumber: i + 1, newNumber: j + 1, text: b[j])); i += 1; j += 1 }
-        else { break }
-        id += 1
-    }
-    let changed = full.indices.filter { full[$0].kind != .context }
-    guard !changed.isEmpty else { return [] }
-    var keep = Set<Int>()
-    for c in changed { for k in max(0, c - context)...min(full.count - 1, c + context) { keep.insert(k) } }
-    var out: [DiffLine] = []
-    var last = -1
-    for k in full.indices where keep.contains(k) {
-        if k > last + 1 { out.append(.init(id: -k, kind: .gap, oldNumber: nil, newNumber: nil, text: "⋯ \(k - last - 1) 行未變更")) }
-        out.append(full[k]); last = k
-    }
-    if last < full.count - 1 { out.append(.init(id: -full.count - 1, kind: .gap, oldNumber: nil, newNumber: nil, text: "⋯ \(full.count - 1 - last) 行未變更")) }
-    return out
-}
-
 struct PullRequestFilesList: View {
     let model: PullRequestDetailModel
 
