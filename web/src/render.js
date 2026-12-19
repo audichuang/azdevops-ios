@@ -45,6 +45,18 @@ function azureRefs(md) {
       for (const tok of blk.children) {
         if (tok.type === 'link_open') inLink++;
         if (tok.type === 'link_close') inLink--;
+        // With html:true, markdown-it parses <GUID> as html_inline when the GUID starts with [a-fA-F].
+        const prev = out[out.length - 1];
+        const hm = !inLink && tok.type === 'html_inline' && prev?.type === 'text' && prev.content.endsWith('@')
+          && /^<([0-9a-fA-F-]{36})>$/.exec(tok.content);
+        if (hm) {
+          prev.content = prev.content.slice(0, -1);
+          if (!prev.content) out.pop();
+          const h = new state.Token('html_inline', '', 0);
+          h.content = mentionHTML(hm[1]);
+          out.push(h);
+          continue;
+        }
         if (tok.type !== 'text' || inLink) { out.push(tok); continue; }
         const re = /@<([0-9a-fA-F-]{36})>|(^|[\s(])#(\d+)\b|(^|[\s(])!(\d+)\b/g;
         let last = 0, m;
