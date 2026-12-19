@@ -25,6 +25,7 @@ struct CardDetailView: View {
     struct EditingField: Identifiable, Hashable {
         let descriptor: RichTextFieldDescriptor
         let initialText: String
+        let initialRev: Int?
         var id: String { descriptor.id }
     }
 
@@ -88,10 +89,16 @@ struct CardDetailView: View {
         .sheet(item: $editingField) { target in
             MarkdownFieldEditorSheet(
                 title: target.descriptor.title,
-                initialText: target.initialText
-            ) { newText in
+                initialText: target.initialText,
+                initialRev: target.initialRev
+            ) { newText, expectedRev in
                 guard let client = session.client else { return }
-                let updated = try await model.saveMarkdownFieldThrowing(target.descriptor.referenceName, text: newText, client: client)
+                let updated = try await model.saveMarkdownFieldThrowing(
+                    target.descriptor.referenceName,
+                    text: newText,
+                    expectedRev: expectedRev,
+                    client: client
+                )
                 onUpdated(updated, false)
             }
         }
@@ -310,7 +317,7 @@ struct CardDetailView: View {
         .overlay(alignment: .topTrailing) {
             if isMarkdown {
                 Button {
-                    editingField = EditingField(descriptor: descriptor, initialText: text)
+                    editingField = EditingField(descriptor: descriptor, initialText: text, initialRev: model.item.rev)
                 } label: {
                     Label("編輯", systemImage: "pencil")
                         .font(.subheadline.weight(.medium))
@@ -391,46 +398,111 @@ struct CardDetailView: View {
 
 private struct MarkdownFieldEditorSheet: View {
     let title: String
-    let initialText: String
-    let onSave: (String) async throws -> Void
+    let onSave: (String, Int?) async throws -> Void
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
+    @State private var baselineText: String
+    @State private var baseRev: Int?
     @State private var busy = false
     @State private var error: String?
+    @State private var conflict: FieldConflictError?
+    @State private var showConflictAlert = false
+    @State private var showLatestSheet = false
 
-    init(title: String, initialText: String, onSave: @escaping (String) async throws -> Void) {
+    init(title: String, initialText: String, initialRev: Int?, onSave: @escaping (String, Int?) async throws -> Void) {
         self.title = title
-        self.initialText = initialText
         self.onSave = onSave
         _text = State(initialValue: initialText)
+        _baselineText = State(initialValue: initialText)
+        _baseRev = State(initialValue: initialRev)
     }
 
     var body: some View {
         NavigationStack {
-            MarkdownEditor(text: $text)
-                .padding()
-                .navigationTitle("編輯\(title)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消", role: .cancel) { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("儲存") {
-                            Task { await save() }
+            VStack(spacing: 12) {
+                if let conflict {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("這個欄位已被其他人更新，你的草稿已保留。", systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.orange)
+                        if conflict.latestText != nil {
+                            HStack(spacing: 12) {
+                                Button("檢視最新內容") { showLatestSheet = true }
+                                    .font(.footnote.weight(.medium))
+                                Button("載入最新內容（捨棄草稿）", role: .destructive) { reloadWithLatest() }
+                                    .font(.footnote.weight(.medium))
+                            }
                         }
-                        .disabled(busy || text == initialText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 12))
+                }
+                MarkdownEditor(text: $text)
+            }
+            .padding()
+            .navigationTitle("編輯\(title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        Task { await save() }
+                    }
+                    .disabled(busy || text == baselineText)
+                }
+            }
+            .alert("儲存失敗", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("好") {}
+            } message: {
+                Text(error ?? "")
+            }
+            .alert("欄位已被其他人更新", isPresented: $showConflictAlert) {
+                if conflict?.latestText != nil {
+                    Button("檢視最新內容") { showLatestSheet = true }
+                    Button("載入最新內容（捨棄草稿）", role: .destructive) { reloadWithLatest() }
+                }
+                Button("保留草稿", role: .cancel) {}
+            } message: {
+                Text(conflict?.errorDescription ?? "這個欄位已被其他人更新。")
+            }
+            .sheet(isPresented: $showLatestSheet) {
+                NavigationStack {
+                    ScrollView {
+                        Text(conflict?.latestText ?? "")
+                            .font(.body.monospaced())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .padding()
+                    }
+                    .navigationTitle("最新\(title)")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("關閉") { showLatestSheet = false }
+                        }
+                        if let latest = conflict?.latestText {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("複製") { UIPasteboard.general.string = latest }
+                            }
+                        }
                     }
                 }
-                .alert("儲存失敗", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                    Button("好") {}
-                } message: {
-                    Text(error ?? "")
-                }
+            }
         }
-        .interactiveDismissDisabled(text != initialText)
+        .interactiveDismissDisabled(text != baselineText)
+    }
+
+    private func reloadWithLatest() {
+        guard let latest = conflict?.latestText else { return }
+        text = latest
+        baselineText = latest
+        baseRev = conflict?.latestRev
+        conflict = nil
     }
 
     private func save() async {
@@ -441,8 +513,11 @@ private struct MarkdownFieldEditorSheet: View {
         busy = true
         defer { busy = false }
         do {
-            try await onSave(text)
+            try await onSave(text, baseRev)
             dismiss()
+        } catch let conflictError as FieldConflictError {
+            conflict = conflictError
+            showConflictAlert = true
         } catch {
             self.error = error.localizedDescription
         }

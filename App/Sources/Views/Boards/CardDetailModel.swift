@@ -14,6 +14,15 @@ struct RichTextFieldDescriptor: Identifiable, Hashable {
     ]
 }
 
+struct FieldConflictError: LocalizedError, Equatable {
+    let latestText: String?
+    let latestRev: Int?
+
+    var errorDescription: String? {
+        "這個欄位已被其他人更新。你的草稿已保留，不會覆寫對方的修改。"
+    }
+}
+
 @MainActor @Observable
 final class CardDetailModel {
     var item: WorkItem
@@ -92,17 +101,20 @@ final class CardDetailModel {
         return await patchItem(ops, client: client)
     }
 
-    func saveMarkdownFieldThrowing(_ field: String, text: String, client: AzureClient) async throws -> WorkItem {
+    func saveMarkdownFieldThrowing(_ field: String, text: String, expectedRev: Int?, client: AzureClient) async throws -> WorkItem {
         var ops: [PatchOp] = []
-        if let rev = item.rev { ops.append(.test(rev: rev)) }
+        if let rev = expectedRev { ops.append(.test(rev: rev)) }
         ops.append(PatchOp("replace", "/fields/\(field)", .string(text)))
         do {
             let updated = try await client.updateWorkItem(item.id, ops)
             item = updated
             return updated
         } catch let e as APIError where e.statusCode == 412 {
-            if let fresh = try? await client.workItem(item.id) { item = fresh }
-            throw NSError(domain: "AzDevOps", code: 412, userInfo: [NSLocalizedDescriptionKey: "此工作項目已被別人更新，已重新整理，請再試一次。"])
+            if let fresh = try? await client.workItem(item.id) {
+                item = fresh
+                throw FieldConflictError(latestText: fresh.string(field) ?? "", latestRev: fresh.rev)
+            }
+            throw FieldConflictError(latestText: nil, latestRev: nil)
         }
     }
 
