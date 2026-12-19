@@ -106,12 +106,13 @@ const md = new MarkdownIt({
   .use(container, 'mermaid', { render: (t, i) => t[i].nesting === 1 ? '<pre class="mermaid">' : '</pre>' , content: true});
 
 // Azure image size syntax: ![alt](url =500x250) or (url =500x)
+// Every rewrite must preserve newline count so task checkbox data-line numbers stay accurate.
 function preprocess(src) {
   return src
-    .replace(/!\[([^\]]*)\]\(\s*(\S+?)\s+=(\d*)x(\d*)\s*\)/g, (_, alt, url, w, h) =>
+    .replace(/!\[([^\n\]]*)\]\([ \t]*(\S+?)[ \t]+=(\d*)x(\d*)[ \t]*\)/g, (_, alt, url, w, h) =>
       '<img src="' + esc(url) + '" alt="' + esc(alt) + '"' + (w ? ' width="' + w + '"' : '') + (h ? ' height="' + h + '"' : '') + '>')
     // ::: mermaid containers keep raw text (markdown-it-container would parse it as markdown).
-    .replace(/^:::\s*mermaid\s*\n([\s\S]*?)\n:::\s*$/gm, (_, body) => '```mermaid\n' + body + '\n```');
+    .replace(/^:::[ \t]*mermaid[ \t]*\r?\n([\s\S]*?\r?\n)?:::[ \t]*$/gm, (_, body) => '```mermaid\n' + (body || '') + '```');
 }
 
 const ALLOWED = { ADD_TAGS: ['details', 'summary', 'mark', 'ins', 'del', 'tt', 'font', 'center', 'small', 'big', 'u', 'input', 'video', 'math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'annotation', 'svg', 'path'],
