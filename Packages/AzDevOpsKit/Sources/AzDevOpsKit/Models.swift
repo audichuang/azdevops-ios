@@ -214,6 +214,14 @@ public struct WorkItem: Decodable, Sendable, Hashable, Identifiable {
     public let relations: [Relation]?
     public let multilineFieldsFormat: [String: String]?
 
+    public init(id: Int, rev: Int?, fields: [String: JSONValue], relations: [Relation]? = nil, multilineFieldsFormat: [String: String]? = nil) {
+        self.id = id; self.rev = rev; self.fields = fields; self.relations = relations; self.multilineFieldsFormat = multilineFieldsFormat
+    }
+
+    public func withFields(_ updates: [String: JSONValue]) -> WorkItem {
+        WorkItem(id: id, rev: rev, fields: fields.merging(updates) { _, new in new }, relations: relations, multilineFieldsFormat: multilineFieldsFormat)
+    }
+
     public struct Relation: Decodable, Sendable, Hashable {
         public let rel: String
         public let url: String

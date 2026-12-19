@@ -84,6 +84,10 @@ extension AzureClient {
         try await get(url(base, "\(project)/_apis/wit/workitemtypes"), as: ValueList<WorkItemTypeInfo>.self).value
     }
 
+    public func workItemTypeStates(project: String, type: String) async throws -> [WorkItemTypeInfo.StateInfo] {
+        try await get(url(base, "\(project)/_apis/wit/workitemtypes/\(type)/states"), as: ValueList<WorkItemTypeInfo.StateInfo>.self).value
+    }
+
     public func uploadAttachment(project: String, fileName: String, data bytes: Data) async throws -> URL {
         struct Resp: Decodable { let url: URL }
         let d = try await data("POST", url(base, "\(project)/_apis/wit/attachments", ["fileName": fileName, "uploadType": "simple"]), body: .raw(bytes, contentType: "application/octet-stream"))

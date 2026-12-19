@@ -23,5 +23,18 @@ import Testing
         let item = try await client.workItem(1402)
         #expect(item.isMarkdown("System.Description"))
         #expect(try await client.comments(workItem: 1402, project: "p1").count == 2)
+
+        let types = try await client.workItemTypes(project: "p1")
+        #expect(types.count == 3)
+        let states = try await client.workItemTypeStates(project: "p1", type: "User Story")
+        #expect(states.map(\.name) == ["New", "Active", "Resolved", "Closed"])
+
+        let active = try #require(content.board.columns.first { $0.name == "Active" })
+        let expedite = try #require(content.board.rows?.first { $0.name == "Expedite" })
+        let moved = item.moved(on: content.board, to: active, done: true, lane: expedite)
+        #expect(content.board.column(of: moved) == "Active")
+        #expect(content.board.isDone(moved))
+        #expect(content.board.lane(of: moved) == "Expedite")
+        #expect(moved.isMarkdown("System.Description"))
     }
 }

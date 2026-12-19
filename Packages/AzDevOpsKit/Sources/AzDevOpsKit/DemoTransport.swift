@@ -34,6 +34,11 @@ public struct DemoTransport: Transport {
         else if path.hasSuffix("/comments") { body = ["comments": DemoData.comments, "totalCount": DemoData.comments.count] }
         else if let id = path.firstMatch(of: #/workitems/(\d+)$/#).map({ Int($0.1)! }) { body = DemoData.workItems.first { ($0["id"] as? Int) == id } ?? [:] }
         else if path.hasSuffix("/workitemtypes") { body = ["value": DemoData.types] }
+        else if let m = path.firstMatch(of: #/workitemtypes/([^/]+)/states$/#) {
+            let typeName = String(m.1).removingPercentEncoding ?? String(m.1)
+            let states = DemoData.types.first { ($0["name"] as? String)?.caseInsensitiveCompare(typeName) == .orderedSame }?["states"] ?? []
+            body = ["value": states]
+        }
         else { return (Data(), HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
         return (try JSONSerialization.data(withJSONObject: body), Self.ok(url))
     }

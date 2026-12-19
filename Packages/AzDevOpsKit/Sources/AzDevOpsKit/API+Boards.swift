@@ -4,6 +4,9 @@ public struct BoardContent: Sendable {
     public let board: Board
     public let items: [WorkItem]
     public let backlog: BacklogLevel
+    public init(board: Board, items: [WorkItem], backlog: BacklogLevel) {
+        self.board = board; self.items = items; self.backlog = backlog
+    }
 }
 
 extension AzureClient {
@@ -60,4 +63,24 @@ extension Board {
     public func column(of item: WorkItem) -> String? { item.string(fields.columnField.referenceName) ?? item.string("System.BoardColumn") }
     public func isDone(_ item: WorkItem) -> Bool { fields.doneField.flatMap { item.fields[$0.referenceName] } == .bool(true) }
     public func lane(of item: WorkItem) -> String? { fields.rowField.flatMap { item.string($0.referenceName) } }
+}
+
+extension WorkItem {
+    /// Local optimistic representation of moving a card on a board.
+    public func moved(on board: Board, to column: BoardColumn, done: Bool = false, lane: BoardRow? = nil) -> WorkItem {
+        var updates: [String: JSONValue] = [
+            board.fields.columnField.referenceName: .string(column.name),
+            "System.BoardColumn": .string(column.name),
+        ]
+        if let doneField = board.fields.doneField?.referenceName {
+            updates[doneField] = .bool(column.isSplit == true ? done : false)
+        }
+        if let lane, let rowField = board.fields.rowField?.referenceName {
+            updates[rowField] = .string(lane.name ?? "")
+        }
+        if let mappedState = column.stateMappings[type] {
+            updates["System.State"] = .string(mappedState)
+        }
+        return withFields(updates)
+    }
 }
