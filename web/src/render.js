@@ -151,6 +151,12 @@ function rewriteDOM(root) {
   });
   root.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => { if (!h.id) h.id = slug(h.textContent); });
   root.querySelectorAll('table').forEach(t => { const w = document.createElement('div'); w.className = 'table-wrap'; t.replaceWith(w); w.appendChild(t); });
+  root.querySelectorAll('pre.suggestion').forEach(pre => {
+    const title = pre.querySelector('.suggestion-title');
+    if (!title) return;
+    const w = document.createElement('div'); w.className = 'suggestion';
+    pre.classList.remove('suggestion'); pre.replaceWith(w); w.append(title, pre);
+  });
   // Only our task boxes may be inputs; legacy HTML could carry text fields.
   root.querySelectorAll('input').forEach(cb => { if (!cb.classList.contains('task')) { cb.remove(); return; } cb.type = 'checkbox'; cb.disabled = !ctx.editableTasks; });
 }
