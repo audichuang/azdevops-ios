@@ -1,0 +1,11 @@
+import * as esbuild from 'esbuild';
+import { cpSync, mkdirSync } from 'node:fs';
+const out = '../App/Resources/Renderer';
+mkdirSync(out + '/fonts', { recursive: true });
+await esbuild.build({ entryPoints: ['src/render.js'], bundle: true, minify: true, format: 'iife', target: 'safari17', outfile: out + '/render.js' });
+cpSync('node_modules/mermaid/dist/mermaid.min.js', out + '/mermaid.min.js');
+cpSync('node_modules/katex/dist/katex.min.css', out + '/katex.min.css');
+cpSync('node_modules/katex/dist/fonts', out + '/fonts', { recursive: true });
+cpSync('src/index.html', out + '/index.html');
+cpSync('src/style.css', out + '/style.css');
+console.log('renderer built');

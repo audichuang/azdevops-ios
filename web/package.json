@@ -1,0 +1,24 @@
+{
+  "name": "azdevops-renderer",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "markdown-it-emoji": "^3.0.0",
+    "@vscode/markdown-it-katex": "^1.1.1",
+    "katex": "^0.16.22",
+    "highlight.js": "^11.11.1",
+    "dompurify": "^3.2.6",
+    "mermaid": "^11.6.0",
+    "markdown-it-mark": "^4.0.0",
+    "markdown-it-sub": "^2.0.0",
+    "markdown-it-sup": "^2.0.0",
+    "markdown-it-container": "^4.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

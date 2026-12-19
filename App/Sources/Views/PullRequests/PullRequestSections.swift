@@ -1,0 +1,176 @@
+import SwiftUI
+import AzDevOpsKit
+
+struct ReviewersCard: View {
+    let model: PullRequestDetailModel
+    var body: some View {
+        let reviewers = (model.pr.reviewers ?? []).sorted { ($0.isRequired == true ? 0 : 1, -abs($0.vote)) < ($1.isRequired == true ? 0 : 1, -abs($1.vote)) }
+        Card(title: "審查人", trailing: "\(reviewers.filter { $0.vote > 0 }.count)/\(reviewers.count) 核准") {
+            if reviewers.isEmpty { Text("沒有審查人").foregroundStyle(.secondary) }
+            ForEach(reviewers) { r in
+                HStack(spacing: 10) {
+                    ReviewerAvatar(reviewer: r, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(r.displayName).font(.subheadline.weight(.medium))
+                        Text(r.isRequired == true ? "必要 · \(r.voteValue.label)" : r.voteValue.label).font(.caption).foregroundStyle(r.voteValue == .none ? .secondary : r.voteValue.tint)
+                    }
+                    Spacer()
+                    Image(systemName: r.voteValue.symbol).foregroundStyle(r.voteValue.tint)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+struct ChecksCard: View {
+    let policies: [PolicyEvaluation]
+    var body: some View {
+        let shown = policies.filter { $0.configuration.isDeleted != true && $0.configuration.type.id != PolicyEvaluation.mergeStrategyTypeId }
+        let passed = shown.filter { $0.status == "approved" }.count
+        Card(title: "檢查", trailing: "\(passed)/\(shown.count) 通過") {
+            ForEach(shown) { p in
+                HStack(spacing: 10) {
+                    icon(p.status).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name(p)).font(.subheadline)
+                        Text(p.configuration.isBlocking == true ? "必要" : "選用").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(statusText(p.status)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func name(_ p: PolicyEvaluation) -> String {
+        p.configuration.settings?["displayName"]?.string.map { "\(p.configuration.type.displayName)：\($0)" } ?? p.configuration.type.displayName
+    }
+
+    @ViewBuilder private func icon(_ s: String?) -> some View {
+        switch s {
+        case "approved": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case "rejected", "broken": Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case "running", "queued": ProgressView().controlSize(.small)
+        default: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
+        }
+    }
+
+    private func statusText(_ s: String?) -> String {
+        switch s { case "approved": "通過"; case "rejected": "未通過"; case "running": "執行中"; case "queued": "排隊中"; case "notApplicable": "不適用"; default: s ?? "" }
+    }
+}
+
+struct ThreadView: View {
+    let thread: PRThread
+    let model: PullRequestDetailModel
+    let onReply: () -> Void
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let path = thread.threadContext?.filePath {
+                Label((path.split(separator: "/").last.map(String.init) ?? path) + (thread.threadContext?.rightFileStart.map { "  第 \($0.line) 行" } ?? ""), systemImage: "doc.text")
+                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
+            ForEach(thread.comments.filter { $0.commentType == "text" && $0.isDeleted != true }) { c in
+                HStack(alignment: .top, spacing: 10) {
+                    Avatar(identity: c.author, size: c.parentCommentId == nil || c.parentCommentId == 0 ? 28 : 22)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(c.author.displayName).font(.subheadline.weight(.semibold))
+                            Text(c.publishedDate?.relative ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                        RichTextView(text: c.content ?? "", compact: true)
+                    }
+                }
+                .padding(.leading, (c.parentCommentId ?? 0) > 0 ? 24 : 0)
+            }
+            HStack {
+                Button("回覆", systemImage: "arrowshape.turn.up.left", action: onReply).font(.subheadline)
+                Spacer()
+                Menu {
+                    ForEach([ThreadStatus.active, .pending, .fixed, .wontFix, .byDesign, .closed], id: \.self) { s in
+                        Button(s.label) { Task { await set(s) } }
+                    }
+                } label: { Pill(text: thread.threadStatus.label, systemImage: thread.threadStatus.symbol, tint: thread.threadStatus.tint) }
+            }
+        }
+        .padding(12)
+        .background(.fill.quinary, in: .rect(cornerRadius: 14))
+    }
+
+    private func set(_ s: ThreadStatus) async {
+        guard let client = session.client else { return }
+        await model.perform(client) { try await client.setThreadStatus(model.pr, thread: thread.id, status: s) }
+    }
+}
+
+extension ThreadStatus {
+    var label: String {
+        switch self { case .active: "進行中"; case .pending: "待處理"; case .fixed: "已解決"; case .wontFix: "不修正"; case .byDesign: "設計如此"; case .closed: "已關閉"; case .unknown: "未知" }
+    }
+    var symbol: String { self == .active || self == .pending ? "bubble.left.fill" : "checkmark.bubble.fill" }
+    var tint: Color { self == .active || self == .pending ? .blue : .green }
+}
+
+struct CompletePullRequestSheet: View {
+    let model: PullRequestDetailModel
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var strategy: MergeStrategy = .squash
+    @State private var message = ""
+    @State private var deleteBranch = true
+    @State private var transition = true
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !model.blockingPolicies.isEmpty {
+                    Section("尚未通過的必要檢查") {
+                        ForEach(model.blockingPolicies) { Label($0.configuration.type.displayName, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    }
+                }
+                Section("合併方式") {
+                    Picker("合併方式", selection: $strategy) {
+                        ForEach(model.allowedMergeStrategies) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
+                Section("合併訊息") { TextField("合併訊息", text: $message, axis: .vertical).lineLimit(2...6) }
+                Section {
+                    Toggle("完成後刪除 \(model.pr.sourceBranch)", isOn: $deleteBranch)
+                    Toggle("完成關聯的 work item", isOn: $transition)
+                }
+            }
+            .navigationTitle("完成 Pull Request")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { Task { await complete() } }.disabled(busy || model.latestIteration?.sourceRefCommit == nil)
+                }
+            }
+            .onAppear {
+                message = "Merged PR \(model.pr.id): \(model.pr.title)"
+                strategy = model.allowedMergeStrategies.contains(.squash) ? .squash : model.allowedMergeStrategies[0]
+            }
+        }
+    }
+
+    private func complete() async {
+        guard let client = session.client, let commit = model.latestIteration?.sourceRefCommit?.commitId else { return }
+        busy = true
+        let options = CompletionOptions(deleteSourceBranch: deleteBranch, mergeCommitMessage: message, mergeStrategy: strategy, transitionWorkItems: transition)
+        await model.perform(client) { _ = try await client.complete(model.pr, lastSourceCommit: commit, options: options) }
+        busy = false
+        if model.actionError == nil { dismiss() }
+    }
+}
+
+extension MergeStrategy {
+    var label: String {
+        switch self { case .noFastForward: "合併（不快轉）"; case .squash: "Squash 合併"; case .rebase: "Rebase 並快轉"; case .rebaseMerge: "半線性合併" }
+    }
+}
