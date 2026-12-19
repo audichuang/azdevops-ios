@@ -12,7 +12,7 @@ import DOMPurify from 'dompurify';
 
 const post = (name, body) => window.webkit?.messageHandlers?.[name]?.postMessage(body);
 
-let ctx = { base: '', project: '', mentions: {}, editableTasks: false };
+let ctx = { base: '', project: '', organization: '', mentions: {}, editableTasks: false };
 
 function slug(s) { return s.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, ''); }
 
@@ -147,8 +147,10 @@ function rewriteDOM(root) {
   });
   root.querySelectorAll('a[href]').forEach(a => {
     const h = a.getAttribute('href');
-    const wi = /\/_workitems\/edit\/(\d+)/.exec(h); if (wi) a.setAttribute('href', 'azdevops://workitem/' + wi[1]);
-    const pr = /\/pullrequest\/(\d+)/i.exec(h); if (pr) a.setAttribute('href', 'azdevops://pullrequest/' + pr[1]);
+    const u = currentOrgURL(h);
+    if (!u) return;
+    const wi = /\/_workitems\/edit\/(\d+)(?:\/|$)/i.exec(u.pathname); if (wi) a.setAttribute('href', 'azdevops://workitem/' + wi[1]);
+    const pr = /\/pullrequest\/(\d+)(?:\/|$)/i.exec(u.pathname); if (pr) a.setAttribute('href', 'azdevops://pullrequest/' + pr[1]);
   });
   root.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => { if (!h.id) h.id = slug(h.textContent); });
   root.querySelectorAll('table').forEach(t => { const w = document.createElement('div'); w.className = 'table-wrap'; t.replaceWith(w); w.appendChild(t); });
@@ -160,6 +162,22 @@ function rewriteDOM(root) {
   });
   // Only our task boxes may be inputs; legacy HTML could carry text fields.
   root.querySelectorAll('input').forEach(cb => { if (!cb.classList.contains('task')) { cb.remove(); return; } cb.type = 'checkbox'; cb.disabled = !ctx.editableTasks; });
+}
+
+function currentOrgURL(href) {
+  if (!ctx.organization || !href) return null;
+  try {
+    const u = new URL(href);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host === 'dev.azure.com') {
+      const seg = decodeURIComponent(u.pathname.split('/')[1] || '').toLowerCase();
+      return seg === ctx.organization ? u : null;
+    }
+    return host === ctx.organization + '.visualstudio.com' ? u : null;
+  } catch {
+    return null;
+  }
 }
 
 function toc(root) {
@@ -192,7 +210,13 @@ function reportHeight() { post('height', Math.ceil(document.getElementById('cont
 
 window.AzRender = {
   render(opts) {
-    ctx = { base: opts.base || '', project: opts.project || '', mentions: Object.fromEntries(Object.entries(opts.mentions || {}).map(([k, v]) => [k.toLowerCase(), v])), editableTasks: !!opts.editableTasks };
+    ctx = {
+      base: opts.base || '',
+      project: opts.project || '',
+      organization: (opts.organization || '').trim().toLowerCase(),
+      mentions: Object.fromEntries(Object.entries(opts.mentions || {}).map(([k, v]) => [k.toLowerCase(), v])),
+      editableTasks: !!opts.editableTasks
+    };
     const raw = opts.format === 'html' ? opts.text : md.render(preprocess(opts.text || ''));
     const el = document.getElementById('content');
     el.innerHTML = DOMPurify.sanitize(raw, ALLOWED);

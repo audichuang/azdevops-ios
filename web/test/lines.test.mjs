@@ -109,6 +109,41 @@ test('task checkbox data-line matches 0-based source line after mermaid, math, d
   });
 });
 
+test('cross-org links stay https while same-org and plain-text refs become azdevops://', () => {
+  const md = [
+    'Same org dev.azure.com WI: [same-wi](https://dev.azure.com/MyOrg/Proj/_workitems/edit/101)',
+    'Same org visualstudio WI: [same-vs-wi](https://myorg.visualstudio.com/Proj/_workitems/edit/102)',
+    'Same org PR: [same-pr](https://dev.azure.com/myorg/Proj/_git/Repo/pullrequest/201)',
+    'Same org visualstudio PR: [same-vs-pr](https://MyOrg.visualstudio.com/Proj/_git/Repo/pullrequest/202)',
+    'Other org dev.azure.com WI: [other-wi](https://dev.azure.com/otherorg/Proj/_workitems/edit/301)',
+    'Other org visualstudio WI: [other-vs-wi](https://otherorg.visualstudio.com/Proj/_workitems/edit/302)',
+    'Other org PR: [other-pr](https://dev.azure.com/otherorg/Proj/_git/Repo/pullrequest/401)',
+    'Plain refs: #55 and !66',
+  ].join('\n\n');
+
+  const dom = createRenderer();
+  dom.window.AzRender.render({ text: md, format: 'markdown', organization: 'myorg' });
+  const links = Object.fromEntries(
+    [...dom.window.document.querySelectorAll('#content a[href]')].map(a => [a.textContent, a.getAttribute('href')])
+  );
+
+  assert.equal(links['same-wi'], 'azdevops://workitem/101');
+  assert.equal(links['same-vs-wi'], 'azdevops://workitem/102');
+  assert.equal(links['same-pr'], 'azdevops://pullrequest/201');
+  assert.equal(links['same-vs-pr'], 'azdevops://pullrequest/202');
+  assert.equal(links['other-wi'], 'https://dev.azure.com/otherorg/Proj/_workitems/edit/301');
+  assert.equal(links['other-vs-wi'], 'https://otherorg.visualstudio.com/Proj/_workitems/edit/302');
+  assert.equal(links['other-pr'], 'https://dev.azure.com/otherorg/Proj/_git/Repo/pullrequest/401');
+  assert.equal(links['#55'], 'azdevops://workitem/55');
+  assert.equal(links['!66'], 'azdevops://pullrequest/66');
+
+  // When no organization is provided, full URLs must not be rewritten to azdevops://.
+  const domNoOrg = createRenderer();
+  domNoOrg.window.AzRender.render({ text: '[no-org](https://dev.azure.com/myorg/Proj/_workitems/edit/999)', format: 'markdown' });
+  const noOrgHref = domNoOrg.window.document.querySelector('#content a[href]')?.getAttribute('href');
+  assert.equal(noOrgHref, 'https://dev.azure.com/myorg/Proj/_workitems/edit/999');
+});
+
 if (failures > 0) {
   process.exit(1);
 }

@@ -24,7 +24,14 @@ struct RichTextView: View {
     }
 
     private var payload: RichTextWebView.Payload {
-        .init(text: text, format: format == .html ? "html" : "markdown", mentions: mentions, compact: compact, editableTasks: onToggleTask != nil)
+        .init(
+            text: text,
+            format: format == .html ? "html" : "markdown",
+            organization: session.organization ?? "",
+            mentions: mentions,
+            compact: compact,
+            editableTasks: onToggleTask != nil
+        )
     }
 
     private func handle(_ url: URL) {
@@ -42,7 +49,7 @@ struct RichTextView: View {
 extension Notification.Name { static let openAzureLink = Notification.Name("openAzureLink") }
 
 struct RichTextWebView: UIViewRepresentable {
-    struct Payload: Encodable, Equatable { let text: String; let format: String; let mentions: [String: String]; let compact: Bool; let editableTasks: Bool }
+    struct Payload: Encodable, Equatable { let text: String; let format: String; let organization: String; let mentions: [String: String]; let compact: Bool; let editableTasks: Bool }
     let payload: Payload
     @Binding var height: CGFloat
     let onLink: (URL) -> Void
