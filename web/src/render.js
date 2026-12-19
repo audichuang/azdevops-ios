@@ -124,8 +124,19 @@ const ALLOWED = { ADD_TAGS: ['details', 'summary', 'mark', 'ins', 'del', 'tt', '
 function rewriteDOM(root) {
   // Images on Azure hosts need the PAT, which the native scheme handler adds.
   root.querySelectorAll('img').forEach(img => {
+    const collapse = () => {
+      const span = document.createElement('span');
+      span.className = 'img-fallback';
+      span.textContent = img.getAttribute('alt')?.trim() || 'Image';
+      img.replaceWith(span);
+      reportHeight();
+    };
+    img.addEventListener('load', reportHeight, { once: true });
+    img.addEventListener('error', collapse, { once: true });
     const s = img.getAttribute('src') || '';
+    if (!s) { collapse(); return; }
     if (/^https:\/\/([^/]+\.)?(dev\.azure\.com|visualstudio\.com)\//i.test(s)) img.setAttribute('src', 'azimg://' + s.slice(8));
+    else if (img.complete && img.naturalWidth === 0) { collapse(); return; }
     img.setAttribute('loading', 'lazy');
   });
   // Legacy HTML mentions: <a data-vss-mention="version:2.0,GUID">@Name</a>
@@ -182,7 +193,6 @@ window.AzRender = {
     document.body.classList.toggle('compact', !!opts.compact);
     reportHeight();
     renderMermaid(el);
-    el.querySelectorAll('img').forEach(i => i.addEventListener('load', reportHeight));
     return true;
   },
   // Exposed for unit tests: the HTML before DOM rewriting.
