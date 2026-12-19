@@ -17,7 +17,13 @@ struct Avatar: View {
         .frame(width: size, height: size)
         .clipShape(.circle)
         .accessibilityHidden(true)
-        .task(id: identity?.id) { await load() }
+        .task(id: cacheKey) { await load() }
+    }
+
+    private var cacheKey: String? {
+        guard let identity else { return nil }
+        if !identity.id.isEmpty { return identity.id }
+        return identity.descriptor ?? identity.imageUrl
     }
 
     private var initials: String {
@@ -32,12 +38,21 @@ struct Avatar: View {
     }
 
     private func load() async {
-        guard let identity, let client = session.client, !session.isDemo else { return }
-        let key = identity.descriptor ?? identity.id
-        if let cached = AvatarCache.shared.object(forKey: key as NSString) { image = cached; return }
-        guard let data = try? await client.avatar(descriptorOrId: key), let img = UIImage(data: data) else { return }
-        AvatarCache.shared.setObject(img, forKey: key as NSString)
-        image = img
+        guard let identity, let client = session.client, !session.isDemo, let cacheKey, !cacheKey.isEmpty else { return }
+        if let cached = AvatarCache.shared.object(forKey: cacheKey as NSString) { image = cached; return }
+        var loaded: UIImage?
+        if let lookup = identity.descriptor ?? (identity.id.isEmpty ? nil : identity.id),
+           let data = try? await client.avatar(descriptorOrId: lookup),
+           let img = UIImage(data: data) {
+            loaded = img
+        } else if let raw = identity.imageUrl, let url = URL(string: raw),
+                  let data = try? await client.authorizedData(url),
+                  let img = UIImage(data: data) {
+            loaded = img
+        }
+        guard let loaded else { return }
+        AvatarCache.shared.setObject(loaded, forKey: cacheKey as NSString)
+        image = loaded
     }
 }
 
@@ -103,7 +118,7 @@ struct ReviewerAvatar: View {
     let reviewer: Reviewer
     var size: CGFloat = 26
     var body: some View {
-        Avatar(identity: IdentityRef(id: reviewer.id, displayName: reviewer.displayName, descriptor: reviewer.descriptor), size: size)
+        Avatar(identity: IdentityRef(id: reviewer.id, displayName: reviewer.displayName, imageUrl: reviewer.imageUrl, descriptor: reviewer.descriptor), size: size)
             .overlay(alignment: .bottomTrailing) {
                 if reviewer.voteValue != .none {
                     Image(systemName: reviewer.voteValue.badgeSymbol)

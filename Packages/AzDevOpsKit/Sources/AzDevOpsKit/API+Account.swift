@@ -49,7 +49,7 @@ extension AzureClient {
         let u = descriptorOrId.contains(".")
             ? url(base, path, ["size": "large"], version: "7.1-preview.1")
             : url(base, path, ["id": descriptorOrId, "size": "2"], version: "7.1")
-        return try await data("GET", u)
+        return try await data("GET", u, accept: "image/*")
     }
 
     /// Any Azure DevOps URL (images, attachments) fetched with the PAT.
@@ -60,6 +60,6 @@ extension AzureClient {
     public func authorizedData(_ url: URL) async throws -> Data {
         // The PAT must only go to Azure DevOps hosts; rich text can point images anywhere.
         guard url.scheme == "https", let host = url.host()?.lowercased(), AzureClient.isAzureHost(host) else { throw APIError.invalidResponse }
-        return try await data("GET", url)
+        return try await data("GET", url, accept: "*/*")
     }
 }

@@ -41,6 +41,12 @@ private let live = env["AZ_LIVE_ORG"] != nil && env["AZ_LIVE_PAT"] != nil
         #expect(one.description?.contains("Release checklist") == true)
         #expect(one.reviewers?.first?.voteValue == .approved)
         #expect(one.labels?.isEmpty == false)
+        // Avatars fetched by descriptor or id must return image bytes, not JSON.
+        let desc = try #require(one.createdBy.descriptor)
+        let byDesc = try await client.avatar(descriptorOrId: desc)
+        #expect(byDesc.starts(with: [0x89, 0x50, 0x4E, 0x47]) || byDesc.starts(with: [0xFF, 0xD8]))
+        let byId = try await client.avatar(descriptorOrId: one.createdBy.id)
+        #expect(byId.starts(with: [0x89, 0x50, 0x4E, 0x47]) || byId.starts(with: [0xFF, 0xD8]))
 
         // Evaluations only exist for PRs created after the branch policies, hence a dedicated PR.
         let policies = try await client.policyEvaluations(try await pr(titled: "Policy check"))

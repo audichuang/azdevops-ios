@@ -35,11 +35,11 @@ public struct AzureClient: Sendable {
         return comps.url!
     }
 
-    func data(_ method: String, _ url: URL, body: Body? = nil) async throws -> Data {
+    func data(_ method: String, _ url: URL, body: Body? = nil, accept: String = "application/json") async throws -> Data {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue(authorization, forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(accept, forHTTPHeaderField: "Accept")
         switch body {
         case let .json(d): req.httpBody = d; req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         case let .jsonPatch(d): req.httpBody = d; req.setValue("application/json-patch+json", forHTTPHeaderField: "Content-Type")
