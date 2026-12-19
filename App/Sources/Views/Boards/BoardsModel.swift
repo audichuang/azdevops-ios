@@ -272,10 +272,7 @@ final class BoardsModel {
         }
 
         let optimistic = item.moved(on: board, to: column, done: targetDone, lane: lane)
-        var updatedItems = previous.items
-        updatedItems[index] = optimistic
-        boardState = .loaded(BoardContent(board: board, items: updatedItems, backlog: previous.backlog, childItems: previous.childItems))
-        if selectedCard?.id == item.id { selectedCard = optimistic }
+        replaceItem(optimistic)
 
         if client.organization == DemoTransport.organization {
             showDemoNotice("示範資料不會送出變更。")
@@ -285,9 +282,19 @@ final class BoardsModel {
         do {
             let serverItem = try await client.moveCard(item, board: board, to: column, done: targetDone, lane: lane)
             replaceItem(serverItem)
+        } catch let e as APIError where e.statusCode == 412 {
+            if let fresh = try? await client.workItem(item.id) {
+                if content?.items.first(where: { $0.id == item.id }) == optimistic {
+                    replaceItem(fresh)
+                }
+            } else if content?.items.first(where: { $0.id == item.id }) == optimistic {
+                replaceItem(item)
+            }
+            moveError = "卡片已被別人更新，已重新整理，請再試一次。"
         } catch {
-            boardState = .loaded(previous)
-            if selectedCard?.id == item.id { selectedCard = item }
+            if content?.items.first(where: { $0.id == item.id }) == optimistic {
+                replaceItem(item)
+            }
             moveError = error.localizedDescription
         }
     }

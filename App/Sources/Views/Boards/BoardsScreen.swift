@@ -137,6 +137,11 @@ struct BoardsScreen: View {
         let projects: [String]
     }
 
+    private struct CardDetailKey: Hashable {
+        let id: Int
+        let rev: Int?
+    }
+
     private func detailView(for card: WorkItem, isInspector: Bool) -> some View {
         CardDetailView(
             item: card,
@@ -154,7 +159,7 @@ struct BoardsScreen: View {
             isInspector: isInspector,
             onClose: { model.selectedCard = nil }
         )
-        .id(card.id)
+        .id(CardDetailKey(id: card.id, rev: card.rev))
     }
 
     // MARK: Board Picker Bar

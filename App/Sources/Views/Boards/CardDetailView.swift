@@ -17,6 +17,11 @@ struct CardDetailView: View {
     @State private var editingField: EditingField?
     @State private var showCommentComposer = false
 
+    struct ItemTaskKey: Hashable {
+        let id: Int
+        let rev: Int?
+    }
+
     struct EditingField: Identifiable, Hashable {
         let descriptor: RichTextFieldDescriptor
         let initialText: String
@@ -74,7 +79,12 @@ struct CardDetailView: View {
             if !isInspector { toolbar }
         }
         .refreshable { await reload() }
-        .task(id: initialItem.id) { await reload() }
+        .task(id: ItemTaskKey(id: initialItem.id, rev: initialItem.rev)) { await reload() }
+        .onChange(of: initialItem) { _, updated in
+            if updated.rev == model.item.rev, updated.state != model.item.state {
+                model.item = model.item.withFields(["System.State": .string(updated.state)])
+            }
+        }
         .sheet(item: $editingField) { target in
             MarkdownFieldEditorSheet(
                 title: target.descriptor.title,

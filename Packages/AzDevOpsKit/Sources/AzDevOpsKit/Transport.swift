@@ -30,5 +30,6 @@ public enum APIError: Error, LocalizedError, Equatable {
         }
     }
 
+    public var statusCode: Int? { if case let .http(status, _, _) = self { status } else { nil } }
     public var typeKey: String? { if case let .http(_, _, key) = self { key } else { nil } }
 }

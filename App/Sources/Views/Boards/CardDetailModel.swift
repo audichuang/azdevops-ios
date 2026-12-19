@@ -142,9 +142,3 @@ final class CardDetailModel {
         }
     }
 }
-
-private extension APIError {
-    var statusCode: Int? {
-        if case let .http(status, _, _) = self { status } else { nil }
-    }
-}
