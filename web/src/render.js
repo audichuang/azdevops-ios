@@ -104,7 +104,10 @@ function preprocess(src) {
 
 const ALLOWED = { ADD_TAGS: ['details', 'summary', 'mark', 'ins', 'del', 'tt', 'font', 'center', 'small', 'big', 'u', 'input', 'video', 'math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'annotation', 'svg', 'path'],
   ADD_ATTR: ['data-line', 'data-vss-mention', 'checked', 'color', 'open', 'target', 'aria-hidden', 'style'],
-  ALLOWED_URI_REGEXP: /^(?:https?|mailto|azdevops|azimg|data:image\/):?/i, FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'] };
+  // DOMPurify's default shape: it tests every non-URI-safe attribute (width, color, colspan…) against this, so bare values must pass.
+  // azimg is deliberately absent: only rewriteDOM may create it, for Azure hosts.
+  ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|azdevops):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+  FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'] };
 
 function rewriteDOM(root) {
   // Images on Azure hosts need the PAT, which the native scheme handler adds.
@@ -125,7 +128,7 @@ function rewriteDOM(root) {
   });
   root.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => { if (!h.id) h.id = slug(h.textContent); });
   root.querySelectorAll('table').forEach(t => { const w = document.createElement('div'); w.className = 'table-wrap'; t.replaceWith(w); w.appendChild(t); });
-  // DOMPurify drops input[type]; restore it on our task boxes and remove any other inputs from legacy HTML.
+  // Only our task boxes may be inputs; legacy HTML could carry text fields.
   root.querySelectorAll('input').forEach(cb => { if (!cb.classList.contains('task')) { cb.remove(); return; } cb.type = 'checkbox'; cb.disabled = !ctx.editableTasks; });
 }
 

@@ -60,6 +60,7 @@ final class PullRequestDetailModel {
 
     func perform(_ client: AzureClient, _ action: @escaping () async throws -> Void) async {
         actionError = nil
+        if client.organization == DemoTransport.organization { actionError = "示範資料不會送出變更。"; return }
         do {
             try await action()
             await load(client)

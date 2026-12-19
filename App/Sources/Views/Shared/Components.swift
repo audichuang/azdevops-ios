@@ -80,6 +80,14 @@ extension Vote {
         case .rejected: "xmark.circle.fill"
         }
     }
+    var badgeSymbol: String {
+        switch self {
+        case .approved, .approvedWithSuggestions: "checkmark"
+        case .none: ""
+        case .waitingForAuthor: "clock"
+        case .rejected: "xmark"
+        }
+    }
     var tint: Color {
         switch self {
         case .approved, .approvedWithSuggestions: .green
@@ -98,10 +106,12 @@ struct ReviewerAvatar: View {
         Avatar(identity: IdentityRef(id: reviewer.id, displayName: reviewer.displayName, descriptor: reviewer.descriptor), size: size)
             .overlay(alignment: .bottomTrailing) {
                 if reviewer.voteValue != .none {
-                    Image(systemName: reviewer.voteValue.symbol)
-                        .font(.system(size: size * 0.42, weight: .bold))
-                        .foregroundStyle(.white, reviewer.voteValue.tint)
-                        .background(Circle().fill(.background).padding(-1))
+                    Image(systemName: reviewer.voteValue.badgeSymbol)
+                        .font(.system(size: size * 0.26, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .frame(width: size * 0.46, height: size * 0.46)
+                        .background(reviewer.voteValue.tint, in: .circle)
+                        .overlay(Circle().stroke(.background, lineWidth: 1.5))
                         .offset(x: 3, y: 3)
                 }
             }

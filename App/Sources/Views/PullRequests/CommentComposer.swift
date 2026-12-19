@@ -36,6 +36,7 @@ struct CommentComposer: View {
 
     private func submit() async {
         guard let client = session.client else { return }
+        if session.isDemo { error = "示範資料不會送出變更。"; return }
         busy = true
         defer { busy = false }
         do {

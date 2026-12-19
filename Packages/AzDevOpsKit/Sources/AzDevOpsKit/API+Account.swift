@@ -53,8 +53,13 @@ extension AzureClient {
     }
 
     /// Any Azure DevOps URL (images, attachments) fetched with the PAT.
+    public static func isAzureHost(_ host: String) -> Bool {
+        host == "dev.azure.com" || host.hasSuffix(".dev.azure.com") || host.hasSuffix(".visualstudio.com")
+    }
+
     public func authorizedData(_ url: URL) async throws -> Data {
-        guard let host = url.host(), host.hasSuffix("dev.azure.com") || host.hasSuffix("visualstudio.com") else { throw APIError.invalidResponse }
+        // The PAT must only go to Azure DevOps hosts; rich text can point images anywhere.
+        guard url.scheme == "https", let host = url.host()?.lowercased(), AzureClient.isAzureHost(host) else { throw APIError.invalidResponse }
         return try await data("GET", url)
     }
 }

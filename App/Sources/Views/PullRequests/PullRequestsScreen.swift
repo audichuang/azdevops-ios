@@ -17,6 +17,7 @@ struct PullRequestsScreen: View {
                 .navigationTitle("Pull Requests")
                 .searchable(text: $search, prompt: "標題、repo、分支")
                 .toolbar { toolbar }
+                .toolbar(removing: .sidebarToggle) // the sidebar-adaptable TabView already shows one
                 .safeAreaInset(edge: .top) {
                     Picker("範圍", selection: $scope) { ForEach(Scope.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented)
@@ -83,7 +84,8 @@ struct PullRequestsScreen: View {
         guard let client = session.client else { return }
         if state.value == nil { state = .loading }
         let me = session.myIdentityId
-        let projects = session.visibleProjects.map(\.name)
+        // nil = one org-wide request; only fan out when the user filtered projects.
+        let projects: [String?] = session.selectedProjectIds.isEmpty ? [nil] : session.visibleProjects.map(\.name)
         do {
             let lists = try await withThrowingTaskGroup(of: [PullRequest].self) { group in
                 for p in projects {

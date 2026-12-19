@@ -63,7 +63,9 @@ struct RichTextWebView: UIViewRepresentable {
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.navigationDelegate = context.coordinator
+        #if DEBUG
         web.isInspectable = true
+        #endif
         let dir = Bundle.main.url(forResource: "Renderer", withExtension: nil)!
         web.loadFileURL(dir.appending(path: "index.html"), allowingReadAccessTo: dir)
         return web
