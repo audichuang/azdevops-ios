@@ -20,30 +20,71 @@ final class BoardsModel {
 
     private var didHandleLaunchCard = false
     private var noticeTask: Task<Void, Never>?
+    private var selectionTask: Task<Void, Never>?
+    private var loadGeneration = 0
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     private func key(_ suffix: String, org: String) -> String { "boards.\(org).\(suffix)" }
 
+    private func beginLoad() -> Int {
+        loadGeneration += 1
+        return loadGeneration
+    }
+
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == loadGeneration && !Task.isCancelled
+    }
+
+    /// Runs a picker-driven selection change, cancelling any prior in-flight picker task.
+    func runSelection(_ operation: @escaping @MainActor () async -> Void) {
+        selectionTask?.cancel()
+        selectionTask = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+    }
+
     func bootstrap(client: AzureClient, visibleProjectIds: Set<String>) async {
+        guard !Task.isCancelled else { return }
+        selectionTask?.cancel()
+        let gen = beginLoad()
         boardState = .loading
         do {
             let fetched = try await client.projects()
+            guard isCurrent(gen) else { return }
             let filtered = visibleProjectIds.isEmpty ? fetched : fetched.filter { visibleProjectIds.contains($0.id) }
             projects = filtered.isEmpty ? fetched : filtered
             guard !projects.isEmpty else {
                 teams = []; backlogs = []; selectedProject = nil; selectedTeam = nil; selectedBacklog = nil
                 return
             }
-            let savedId = UserDefaults.standard.string(forKey: key("projectId", org: client.organization))
+            let savedId = defaults.string(forKey: key("projectId", org: client.organization))
             let project = projects.first { $0.id == savedId } ?? projects[0]
-            await selectProject(project, client: client, initial: true)
+            await selectProject(project, client: client, initial: true, generation: gen)
         } catch {
-            if !(error is CancellationError) { boardState = .failed(error) }
+            if isCurrent(gen), !(error is CancellationError) { boardState = .failed(error) }
         }
     }
 
     func selectProject(_ project: Project, client: AzureClient, initial: Bool = false) async {
+        await selectProject(project, client: client, initial: initial, generation: nil)
+    }
+
+    private func selectProject(_ project: Project, client: AzureClient, initial: Bool, generation: Int?) async {
+        guard !Task.isCancelled else { return }
+        let gen: Int
+        if let generation {
+            guard isCurrent(generation) else { return }
+            gen = generation
+        } else {
+            gen = beginLoad()
+        }
         selectedProject = project
-        UserDefaults.standard.set(project.id, forKey: key("projectId", org: client.organization))
+        defaults.set(project.id, forKey: key("projectId", org: client.organization))
         teams = []; backlogs = []; selectedTeam = nil; selectedBacklog = nil
         boardState = .loading
         do {
@@ -51,57 +92,96 @@ final class BoardsModel {
             async let fetchedTypes = try? client.workItemTypes(project: project.id)
             let teamList = try await fetchedTeams.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             let typeList = await fetchedTypes ?? []
+            guard isCurrent(gen) else { return }
             teams = teamList
             workItemTypes = Dictionary(typeList.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
 
             guard !teams.isEmpty else { return }
-            let savedId = initial ? UserDefaults.standard.string(forKey: key("teamId", org: client.organization)) : nil
+            let savedId = initial ? defaults.string(forKey: key("teamId", org: client.organization)) : nil
             let team = teams.first { $0.id == savedId }
                 ?? teams.first { $0.id == project.defaultTeam?.id }
                 ?? teams[0]
-            await selectTeam(team, client: client, initial: initial)
+            await selectTeam(team, client: client, initial: initial, generation: gen)
         } catch {
-            if !(error is CancellationError) { boardState = .failed(error) }
+            if isCurrent(gen), !(error is CancellationError) { boardState = .failed(error) }
         }
     }
 
     func selectTeam(_ team: Team, client: AzureClient, initial: Bool = false) async {
-        guard let project = selectedProject else { return }
+        await selectTeam(team, client: client, initial: initial, generation: nil)
+    }
+
+    private func selectTeam(_ team: Team, client: AzureClient, initial: Bool, generation: Int?) async {
+        guard !Task.isCancelled, let project = selectedProject else { return }
+        let gen: Int
+        if let generation {
+            guard isCurrent(generation) else { return }
+            gen = generation
+        } else {
+            gen = beginLoad()
+        }
         selectedTeam = team
-        UserDefaults.standard.set(team.id, forKey: key("teamId", org: client.organization))
+        defaults.set(team.id, forKey: key("teamId", org: client.organization))
         backlogs = []; selectedBacklog = nil
         boardState = .loading
         do {
-            backlogs = try await client.backlogs(project: project.id, team: team.id)
+            let fetchedBacklogs = try await client.backlogs(project: project.id, team: team.id)
+            guard isCurrent(gen) else { return }
+            backlogs = fetchedBacklogs
             guard !backlogs.isEmpty else { return }
-            let savedId = initial ? UserDefaults.standard.string(forKey: key("backlogId", org: client.organization)) : nil
+            let savedId = initial ? defaults.string(forKey: key("backlogId", org: client.organization)) : nil
             let backlog = backlogs.first { $0.id == savedId }
                 ?? backlogs.first { $0.id == "Microsoft.RequirementCategory" }
                 ?? backlogs.last!
-            await selectBacklog(backlog, client: client)
+            await selectBacklog(backlog, client: client, generation: gen)
         } catch {
-            if !(error is CancellationError) { boardState = .failed(error) }
+            if isCurrent(gen), !(error is CancellationError) { boardState = .failed(error) }
         }
     }
 
     func selectBacklog(_ backlog: BacklogLevel, client: AzureClient) async {
+        await selectBacklog(backlog, client: client, generation: nil)
+    }
+
+    private func selectBacklog(_ backlog: BacklogLevel, client: AzureClient, generation: Int?) async {
+        guard !Task.isCancelled else { return }
+        let gen: Int
+        if let generation {
+            guard isCurrent(generation) else { return }
+            gen = generation
+        } else {
+            gen = beginLoad()
+        }
         selectedBacklog = backlog
-        UserDefaults.standard.set(backlog.id, forKey: key("backlogId", org: client.organization))
-        await loadBoard(client: client, resetToLoading: true)
+        defaults.set(backlog.id, forKey: key("backlogId", org: client.organization))
+        await loadBoard(client: client, resetToLoading: true, generation: gen)
     }
 
     func loadBoard(client: AzureClient, resetToLoading: Bool = false) async {
-        guard let project = selectedProject, let team = selectedTeam, let backlog = selectedBacklog else { return }
+        await loadBoard(client: client, resetToLoading: resetToLoading, generation: nil)
+    }
+
+    private func loadBoard(client: AzureClient, resetToLoading: Bool, generation: Int?) async {
+        guard !Task.isCancelled, let project = selectedProject, let team = selectedTeam, let backlog = selectedBacklog else { return }
+        let gen: Int
+        if let generation {
+            guard isCurrent(generation) else { return }
+            gen = generation
+        } else {
+            selectionTask?.cancel()
+            gen = beginLoad()
+        }
         if resetToLoading || boardState.value == nil { boardState = .loading }
         do {
             let content = try await client.boardContent(project: project.id, team: team.id, backlog: backlog)
+            guard isCurrent(gen) else { return }
             boardState = .loaded(content)
             if let current = selectedCard, let refreshed = content.items.first(where: { $0.id == current.id }) {
                 selectedCard = refreshed
             }
             handleLaunchCardIfNeeded(in: content.items)
         } catch {
-            if !(error is CancellationError) { boardState = .failed(error) }
+            if isCurrent(gen), !(error is CancellationError) { boardState = .failed(error) }
         }
     }
 

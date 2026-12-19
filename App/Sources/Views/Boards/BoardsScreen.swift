@@ -175,8 +175,8 @@ struct BoardsScreen: View {
                         selectedId: model.selectedProject?.id,
                         label: \.name
                     ) { project in
-                        Task {
-                            guard let client = session.client else { return }
+                        guard let client = session.client else { return }
+                        model.runSelection {
                             await model.selectProject(project, client: client)
                             syncSelectedColumn()
                         }
@@ -194,8 +194,8 @@ struct BoardsScreen: View {
                         selectedId: model.selectedTeam?.id,
                         label: \.name
                     ) { team in
-                        Task {
-                            guard let client = session.client else { return }
+                        guard let client = session.client else { return }
+                        model.runSelection {
                             await model.selectTeam(team, client: client)
                             syncSelectedColumn()
                         }
@@ -213,8 +213,8 @@ struct BoardsScreen: View {
                         selectedId: model.selectedBacklog?.id,
                         label: \.name
                     ) { backlog in
-                        Task {
-                            guard let client = session.client else { return }
+                        guard let client = session.client else { return }
+                        model.runSelection {
                             await model.selectBacklog(backlog, client: client)
                             syncSelectedColumn()
                         }
