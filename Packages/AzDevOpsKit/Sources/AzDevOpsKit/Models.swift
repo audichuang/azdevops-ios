@@ -100,7 +100,7 @@ public struct PullRequest: Decodable, Sendable, Hashable, Identifiable {
     public let mergeStatus: String?
     public let isDraft: Bool?
     public let reviewers: [Reviewer]?
-    public let labels: [PullRequestLabel]?
+    public var labels: [PullRequestLabel]?
     public let repository: Repository
     public let lastMergeSourceCommit: CommitRef?
     public let autoCompleteSetBy: IdentityRef?
@@ -154,6 +154,17 @@ public struct ChangeEntry: Decodable, Sendable, Hashable {
     public let item: Item
     public let originalPath: String?
     public struct Item: Decodable, Sendable, Hashable { public let path: String?; public let objectId: String?; public let originalObjectId: String? }
+
+    // A deleted file arrives with `"item": {"path": null}` and only originalPath set; fall back to it so the file is listed.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        changeTrackingId = try c.decodeIfPresent(Int.self, forKey: .changeTrackingId)
+        changeType = try c.decode(String.self, forKey: .changeType)
+        originalPath = try c.decodeIfPresent(String.self, forKey: .originalPath)
+        let raw = try c.decode(Item.self, forKey: .item)
+        item = raw.path == nil && originalPath != nil ? Item(path: originalPath, objectId: raw.objectId, originalObjectId: raw.originalObjectId) : raw
+    }
+    enum CodingKeys: String, CodingKey { case changeTrackingId, changeType, item, originalPath }
 }
 
 public struct IterationChanges: Decodable, Sendable { public let changeEntries: [ChangeEntry] }

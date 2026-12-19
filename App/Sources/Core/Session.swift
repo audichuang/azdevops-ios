@@ -29,6 +29,13 @@ final class Session {
 
     func restore() async {
         if ProcessInfo.processInfo.arguments.contains("-demo") { await startDemo(); return }
+        #if DEBUG
+        // Automation only: sign in from the environment without touching the Keychain.
+        let env = ProcessInfo.processInfo.environment
+        if let org = env["AZ_DEBUG_ORG"], let pat = env["AZ_DEBUG_PAT"] {
+            await finish(AzureClient(organization: org, token: pat)); return
+        }
+        #endif
         guard let org = UserDefaults.standard.string(forKey: "organization"), let token = Keychain.load(account: org) else {
             phase = .signedOut; return
         }

@@ -17,7 +17,10 @@ extension AzureClient {
     }
 
     public func pullRequest(project: String, id: Int) async throws -> PullRequest {
-        try await get(url(base, "\(project)/_apis/git/pullrequests/\(id)"))
+        var pr: PullRequest = try await get(url(base, "\(project)/_apis/git/pullrequests/\(id)"))
+        // The single-PR payload omits labels (the list payload has them), so fetch them separately.
+        if pr.labels == nil { pr.labels = try await get(url(base, prBase(pr) + "/labels"), as: ValueList<PullRequestLabel>.self).value }
+        return pr
     }
 
     public func policyEvaluations(_ pr: PullRequest) async throws -> [PolicyEvaluation] {
