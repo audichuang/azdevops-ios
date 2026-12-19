@@ -188,6 +188,28 @@ final class BoardsModel {
         return totalCount(in: column) > limit
     }
 
+    func childProgress(for item: WorkItem) -> ChildProgress? {
+        guard let children = content?.childItems[item.id], !children.isEmpty else { return nil }
+        let active = children.filter { !isRemovedState($0.state, type: $0.type) }
+        guard !active.isEmpty else { return nil }
+        let done = active.filter { isCompletedState($0.state, type: $0.type) }.count
+        return ChildProgress(done: done, total: active.count)
+    }
+
+    private func stateCategory(for stateName: String, type typeName: String) -> String? {
+        typeInfo(for: typeName)?.states?.first(where: { $0.name.caseInsensitiveCompare(stateName) == .orderedSame })?.category?.lowercased()
+    }
+
+    private func isCompletedState(_ stateName: String, type typeName: String) -> Bool {
+        if let cat = stateCategory(for: stateName, type: typeName) { return cat == "completed" }
+        return ["closed", "done", "completed"].contains(stateName.lowercased())
+    }
+
+    private func isRemovedState(_ stateName: String, type typeName: String) -> Bool {
+        if let cat = stateCategory(for: stateName, type: typeName) { return cat == "removed" }
+        return stateName.lowercased() == "removed"
+    }
+
     // MARK: Work item type styling
 
     func typeInfo(for typeName: String) -> WorkItemTypeInfo? {
@@ -252,7 +274,7 @@ final class BoardsModel {
         let optimistic = item.moved(on: board, to: column, done: targetDone, lane: lane)
         var updatedItems = previous.items
         updatedItems[index] = optimistic
-        boardState = .loaded(BoardContent(board: board, items: updatedItems, backlog: previous.backlog))
+        boardState = .loaded(BoardContent(board: board, items: updatedItems, backlog: previous.backlog, childItems: previous.childItems))
         if selectedCard?.id == item.id { selectedCard = optimistic }
 
         if client.organization == DemoTransport.organization {
@@ -274,7 +296,7 @@ final class BoardsModel {
         guard let current = content, let idx = current.items.firstIndex(where: { $0.id == updated.id }) else { return }
         var items = current.items
         items[idx] = updated
-        boardState = .loaded(BoardContent(board: current.board, items: items, backlog: current.backlog))
+        boardState = .loaded(BoardContent(board: current.board, items: items, backlog: current.backlog, childItems: current.childItems))
         if selectedCard?.id == updated.id { selectedCard = updated }
     }
 

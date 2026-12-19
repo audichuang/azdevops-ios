@@ -15,6 +15,7 @@ struct BoardCardView: View {
     let typeSymbol: String
     var isSelected: Bool = false
     var showLaneTag: String? = nil
+    var childProgress: ChildProgress? = nil
 
     private var priority: Int? {
         item.fields["Microsoft.VSTS.Common.Priority"]?.double.map(Int.init)
@@ -132,6 +133,15 @@ struct BoardCardView: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 4)
+            if let childProgress {
+                let allDone = childProgress.done == childProgress.total
+                HStack(spacing: 3) {
+                    Image(systemName: "checklist")
+                    Text("\(childProgress.done)/\(childProgress.total)").monospacedDigit()
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(allDone ? .green : .secondary)
+            }
             if commentCount > 0 {
                 HStack(spacing: 3) {
                     Image(systemName: "bubble.right")

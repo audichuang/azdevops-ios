@@ -86,6 +86,8 @@ private let live = env["AZ_LIVE_ORG"] != nil && env["AZ_LIVE_PAT"] != nil
         #expect(content.items.contains { board.column(of: $0) == "In Review" })
         #expect(content.items.contains { board.isDone($0) })
         #expect(content.items.contains { board.lane(of: $0) == "Expedite" })
+        #expect(content.childItems[1]?.count == 1)
+        #expect(content.childItems[2]?.count == 2)
 
         let item = try await client.workItem(1)
         #expect(item.isMarkdown("System.Description") && item.isMarkdown("Microsoft.VSTS.Common.AcceptanceCriteria"))

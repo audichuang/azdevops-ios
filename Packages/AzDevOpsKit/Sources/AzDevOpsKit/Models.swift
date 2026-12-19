@@ -251,6 +251,14 @@ public struct WorkItem: Decodable, Sendable, Hashable, Identifiable {
     public var tags: [String] { (string("System.Tags") ?? "").split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
     public var project: String { string("System.TeamProject") ?? "" }
     public func isMarkdown(_ ref: String) -> Bool { multilineFieldsFormat?[ref]?.lowercased() == "markdown" }
+
+    /// Child work item IDs from `System.LinkTypes.Hierarchy-Forward` relations.
+    public var childIds: [Int] {
+        (relations ?? []).compactMap { rel in
+            guard rel.rel == "System.LinkTypes.Hierarchy-Forward" else { return nil }
+            return rel.url.split(separator: "/").last.flatMap { Int($0) }
+        }
+    }
 }
 
 public struct WorkItemComment: Decodable, Sendable, Hashable, Identifiable {

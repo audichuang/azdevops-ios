@@ -1,11 +1,18 @@
 import Foundation
 
+public struct ChildProgress: Sendable, Hashable {
+    public let done: Int
+    public let total: Int
+    public init(done: Int, total: Int) { self.done = done; self.total = total }
+}
+
 public struct BoardContent: Sendable {
     public let board: Board
     public let items: [WorkItem]
     public let backlog: BacklogLevel
-    public init(board: Board, items: [WorkItem], backlog: BacklogLevel) {
-        self.board = board; self.items = items; self.backlog = backlog
+    public let childItems: [Int: [WorkItem]]
+    public init(board: Board, items: [WorkItem], backlog: BacklogLevel, childItems: [Int: [WorkItem]] = [:]) {
+        self.board = board; self.items = items; self.backlog = backlog; self.childItems = childItems
     }
 }
 
@@ -37,12 +44,20 @@ extension AzureClient {
         if !areaClause.isEmpty { query += " AND (" + areaClause + ")" }
         query += " ORDER BY [Microsoft.VSTS.Common.StackRank] ASC, [System.Id] ASC"
         let ids = try await wiql(query, project: project, team: team, top: 2000)
-        var fields = ["System.Id", "System.Title", "System.WorkItemType", "System.State", "System.AssignedTo", "System.Tags",
-                      "System.BoardColumn", "System.BoardColumnDone", "System.BoardLane", "System.CommentCount", "System.TeamProject",
-                      "Microsoft.VSTS.Common.Priority", "Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort", "System.ChangedDate"]
-        fields += [board.fields.columnField.referenceName, board.fields.rowField?.referenceName, board.fields.doneField?.referenceName].compactMap { $0 }
-        let items = try await workItems(ids: ids, fields: Array(Set(fields)))
-        return BoardContent(board: board, items: items, backlog: backlog)
+        // Expand relations so hierarchy links arrive with the cards, then resolve all child items in one batch.
+        let items = try await workItems(ids: ids, expandRelations: true)
+        var seenChildren = Set<Int>()
+        let allChildIds = items.flatMap(\.childIds).filter { seenChildren.insert($0).inserted }
+        var childItems: [Int: [WorkItem]] = [:]
+        if !allChildIds.isEmpty {
+            let fetched = try await workItems(ids: allChildIds, fields: ["System.Id", "System.WorkItemType", "System.State"])
+            let byId = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
+            for item in items {
+                let children = item.childIds.compactMap { byId[$0] }
+                if !children.isEmpty { childItems[item.id] = children }
+            }
+        }
+        return BoardContent(board: board, items: items, backlog: backlog, childItems: childItems)
     }
 
     /// Moves a card by writing only the board column (and done/lane) fields.

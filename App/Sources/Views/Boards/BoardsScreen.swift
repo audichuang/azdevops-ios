@@ -536,17 +536,19 @@ private struct BoardDropZone: View {
     private func cardView(for item: WorkItem) -> some View {
         let color = model.typeColor(for: item.type)
         let symbol = model.typeSymbol(for: item.type)
+        let progress = model.childProgress(for: item)
         return BoardCardView(
             item: item,
             typeColor: color,
             typeSymbol: symbol,
-            isSelected: model.selectedCard?.id == item.id
+            isSelected: model.selectedCard?.id == item.id,
+            childProgress: progress
         )
         .onTapGesture {
             model.selectedCard = item
         }
         .draggable(DraggedCard(id: item.id)) {
-            BoardCardView(item: item, typeColor: color, typeSymbol: symbol)
+            BoardCardView(item: item, typeColor: color, typeSymbol: symbol, childProgress: progress)
                 .frame(width: 256)
                 .opacity(0.92)
         }
@@ -701,7 +703,8 @@ private struct CompactColumnPage: View {
                             BoardCardView(
                                 item: item,
                                 typeColor: model.typeColor(for: item.type),
-                                typeSymbol: model.typeSymbol(for: item.type)
+                                typeSymbol: model.typeSymbol(for: item.type),
+                                childProgress: model.childProgress(for: item)
                             )
                         }
                         .buttonStyle(.plain)
