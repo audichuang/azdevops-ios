@@ -495,6 +495,7 @@ private struct BoardDropZone: View {
     let onDropCard: (Int) -> Void
     let onMoveMenu: (Int, BoardColumn, Bool, BoardRow?) -> Void
 
+    @Environment(Session.self) private var session
     @State private var isTargeted = false
 
     var body: some View {
@@ -551,6 +552,7 @@ private struct BoardDropZone: View {
             BoardCardView(item: item, typeColor: color, typeSymbol: symbol, childProgress: progress)
                 .frame(width: 256)
                 .opacity(0.92)
+                .environment(session)
         }
         .contextMenu {
             CardMoveContextMenu(

@@ -5,7 +5,7 @@ import AzDevOpsKit
 struct Avatar: View {
     let identity: IdentityRef?
     var size: CGFloat = 28
-    @Environment(Session.self) private var session
+    @Environment(Session.self) private var session: Session?
     @State private var image: UIImage?
 
     var body: some View {
@@ -38,8 +38,9 @@ struct Avatar: View {
     }
 
     private func load() async {
-        guard let identity, let client = session.client, !session.isDemo, let cacheKey, !cacheKey.isEmpty else { return }
+        guard let identity, let cacheKey, !cacheKey.isEmpty else { return }
         if let cached = AvatarCache.shared.object(forKey: cacheKey as NSString) { image = cached; return }
+        guard let session, let client = session.client, !session.isDemo else { return }
         var loaded: UIImage?
         if let lookup = identity.descriptor ?? (identity.id.isEmpty ? nil : identity.id),
            let data = try? await client.avatar(descriptorOrId: lookup),
