@@ -123,7 +123,33 @@ enum DemoCode {
             }
             return raw
         }
+        if path.hasSuffix("/diffs/commits") {
+            let base = head("baseVersion")
+            let target = head("targetVersion")
+            let ahead = max(base - target, 0)
+            let behind = max(target - base, 0)
+            let old = snapshot(base)
+            let new = snapshot(target)
+            var changes: [[String: Any]] = []
+            if ahead > 0 {
+                for (filePath, blob) in new where old[filePath] != blob {
+                    changes.append(["changeType": old[filePath] == nil ? "add" : "edit",
+                                    "item": ["path": filePath, "objectId": blob, "originalObjectId": old[filePath] ?? ""]])
+                }
+                for (filePath, oldBlob) in old where new[filePath] == nil {
+                    changes.append(["changeType": "delete",
+                                    "item": ["path": filePath, "objectId": "", "originalObjectId": oldBlob]])
+                }
+            }
+            return try json(["allChangesIncluded": true, "aheadCount": ahead, "behindCount": behind, "changes": changes])
+        }
         if path.hasSuffix("/commits") {
+            if query("searchCriteria.compareVersion.version") != nil {
+                let base = head("searchCriteria.itemVersion.version")
+                let compare = head("searchCriteria.compareVersion.version")
+                let rows = compare < base ? Array(compare..<base).prefix(Int(query("$top") ?? "") ?? 50).map(commit) : []
+                return try list(rows)
+            }
             let start = head("searchCriteria.itemVersion.version") + (Int(query("$skip") ?? "") ?? 0)
             return try list(ids.indices.dropFirst(start).prefix(Int(query("$top") ?? "") ?? 30).map(commit))
         }

@@ -11,7 +11,24 @@ public struct DemoTransport: Transport {
         let url = request.url!
         let path = url.path()
         let body: Any
-        if request.httpMethod != "GET" && !path.hasSuffix("/wiql") && !path.hasSuffix("/workitemsbatch") {
+        if request.httpMethod == "POST" && path.hasSuffix("/pullrequests") {
+            let payload = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            let title = payload["title"] as? String ?? "Demo Pull Request"
+            let description = payload["description"] as? String ?? ""
+            let sourceRef = payload["sourceRefName"] as? String ?? "refs/heads/feature/home"
+            let targetRef = payload["targetRefName"] as? String ?? "refs/heads/main"
+            let isDraft = payload["isDraft"] as? Bool ?? false
+            body = [
+                "pullRequestId": 901, "codeReviewId": 901, "status": "active",
+                "createdBy": DemoData.person(0), "creationDate": DemoData.date(0),
+                "title": title, "description": description,
+                "sourceRefName": sourceRef, "targetRefName": targetRef,
+                "mergeStatus": "succeeded", "isDraft": isDraft,
+                "reviewers": [], "labels": [],
+                "repository": ["id": "r1", "name": "contoso-ios", "project": ["id": "p1", "name": "Contoso App"]],
+                "lastMergeSourceCommit": ["commitId": "91ad301a"],
+            ] as [String: Any]
+        } else if request.httpMethod != "GET" && !path.hasSuffix("/wiql") && !path.hasSuffix("/workitemsbatch") {
             body = [String: Any]()
         } else if path.hasSuffix("/profiles/me") { body = DemoData.profile }
         else if path.hasSuffix("/_apis/accounts") { body = ["value": [["accountId": "1", "accountName": Self.organization]]] }
@@ -21,7 +38,20 @@ public struct DemoTransport: Transport {
         else if path.hasSuffix("/_apis/identities") { body = ["value": DemoData.people.map { ["id": $0.0, "providerDisplayName": $0.1] }] }
         else if path.contains("/_apis/git/repositories"), !path.contains("/pullrequests/"),
                 let data = try DemoCode.response(url, accept: request.value(forHTTPHeaderField: "Accept")) { return (data, Self.ok(url)) }
-        else if path.hasSuffix("/git/pullrequests") { body = ["value": DemoData.pullRequests] }
+        else if path.hasSuffix("/pullrequests") {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let q: (String) -> String? = { name in items.first { $0.name == name }?.value }
+            let src = q("searchCriteria.sourceRefName")
+            let dst = q("searchCriteria.targetRefName")
+            let status = q("searchCriteria.status")
+            let filtered = DemoData.pullRequests.filter { pr in
+                if let src, (pr["sourceRefName"] as? String) != src { return false }
+                if let dst, (pr["targetRefName"] as? String) != dst { return false }
+                if let status, status != "all", (pr["status"] as? String) != status { return false }
+                return true
+            }
+            body = ["value": filtered]
+        }
         else if let id = path.firstMatch(of: #/pullrequests/(\d+)$/#).map({ Int($0.1)! }) { body = DemoData.pullRequests.first { ($0["pullRequestId"] as? Int) == id } ?? [:] }
         else if path.hasSuffix("/policy/evaluations") { body = ["value": DemoData.policies] }
         else if path.contains("/teamsettings/iterations/") { body = ["workItemRelations": DemoData.workItems.map { ["rel": NSNull(), "source": NSNull(), "target": ["id": $0["id"]!]] }] }

@@ -1,0 +1,40 @@
+{
+  "repository": {
+    "id": "11111111-2222-3333-4444-555555555555",
+    "name": "Mobile App",
+    "project": {
+      "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+      "name": "Mobile App"
+    }
+  },
+  "pullRequestId": 42,
+  "codeReviewId": 42,
+  "status": "active",
+  "createdBy": {
+    "id": "1a2b3c4d-0000-4000-8000-000000000001",
+    "displayName": "Mei Lin",
+    "uniqueName": "mei.lin@example.com",
+    "descriptor": "msa.sample-descriptor"
+  },
+  "creationDate": "2026-12-19T22:54:15.0152804Z",
+  "title": "WIP: prefetch data at launch",
+  "description": "Draft. Still **figuring out** where to call `Prefetch.run()`.\n\n- [ ] decide launch hook",
+  "sourceRefName": "refs/heads/feature/draft-prefetch",
+  "targetRefName": "refs/heads/main",
+  "mergeStatus": "succeeded",
+  "isDraft": true,
+  "lastMergeSourceCommit": {
+    "commitId": "3213bc6a8b47cc3c8c2702f511036860a50dfe03"
+  },
+  "reviewers": [
+    {
+      "id": "1a2b3c4d-0000-4000-8000-000000000002",
+      "displayName": "Ken Watanabe",
+      "uniqueName": "ken.watanabe@example.com",
+      "vote": 0,
+      "hasDeclined": false,
+      "isFlagged": false
+    }
+  ],
+  "supportsIterations": true
+}

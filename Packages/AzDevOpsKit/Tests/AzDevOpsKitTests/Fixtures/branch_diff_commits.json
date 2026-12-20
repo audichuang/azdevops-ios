@@ -1,0 +1,61 @@
+{
+  "allChangesIncluded": true,
+  "aheadCount": 1,
+  "behindCount": 2,
+  "changeCounts": {
+    "Edit": 1,
+    "Delete": 1,
+    "Add": 1,
+    "Edit, Rename": 1,
+    "Delete, SourceRename": 1
+  },
+  "changes": [
+    {
+      "item": {
+        "objectId": "3800bc97e975fdcd7079749d3b927d3cc06aa74f",
+        "originalObjectId": "cdf369b49958c45ce206ef4b2af43ec5fb48b95a",
+        "gitObjectType": "tree",
+        "path": "/src",
+        "isFolder": true
+      },
+      "changeType": "edit"
+    },
+    {
+      "item": {
+        "objectId": "",
+        "originalObjectId": "446c1a89b01fcf99a8bd2c0064e614a439a148bc",
+        "gitObjectType": "blob",
+        "path": "/src/Legacy.swift"
+      },
+      "changeType": "delete"
+    },
+    {
+      "item": {
+        "objectId": "89f4d214dc220fddf7ddeafef61cada1916fa7ae",
+        "gitObjectType": "tree",
+        "path": "/src/Support",
+        "isFolder": true
+      },
+      "changeType": "add"
+    },
+    {
+      "item": {
+        "objectId": "3bcaa1c1f2def8d54823dc9cf17ee5033f568da2",
+        "originalObjectId": "1335651a04490a80c7804b9d3aa2429bc5b39347",
+        "gitObjectType": "blob",
+        "path": "/src/Support/StringHelpers.swift"
+      },
+      "sourceServerItem": "/src/Utils.swift",
+      "changeType": "edit, rename"
+    },
+    {
+      "item": {
+        "objectId": "",
+        "originalObjectId": "1335651a04490a80c7804b9d3aa2429bc5b39347",
+        "gitObjectType": "blob",
+        "path": "/src/Utils.swift"
+      },
+      "changeType": "delete, sourceRename"
+    }
+  ]
+}
