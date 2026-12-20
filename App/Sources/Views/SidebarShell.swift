@@ -21,7 +21,6 @@ struct SidebarShell: View {
         .task(id: session.organization) { await loadRepos() }
         .task(id: session.projects.count) { resolveLaunchProject() }
         .onChange(of: router.selection) { _, new in
-            if case let .project(id) = new, !id.isEmpty { session.selectedProjectIds = [id] }
             if router.sidebarFileTree?.ownerSelection != new {
                 router.sidebarFileTree = nil
             }
@@ -112,11 +111,35 @@ private struct SidebarView: View {
             } label: { Label("程式碼", systemImage: "chevron.left.forwardslash.chevron.right") }
 
             DisclosureGroup(isExpanded: expanded("projects")) {
+                // Switching the scope and reading a project's details are separate: the row switches, the (i) opens details.
+                Button { session.selectedProjectIds = [] } label: {
+                    HStack {
+                        Label("全部專案", systemImage: "square.stack.3d.up.fill")
+                        Spacer()
+                        if session.selectedProjectIds.isEmpty { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("目前範圍") }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
                 ForEach(session.projects) { project in
-                    Label(project.name, systemImage: "folder").tag(SidebarItem.project(project.id))
+                    HStack {
+                        Button { session.selectedProjectIds = [project.id] } label: {
+                            HStack {
+                                Label(project.name, systemImage: "folder")
+                                Spacer(minLength: 4)
+                                if session.selectedProjectIds == [project.id] { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("目前範圍") }
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        Button { router.selection = .project(project.id) } label: { Image(systemName: "info.circle").frame(width: 36, height: 36).contentShape(.rect) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("\(project.name) 專案詳情")
+                    }
+                    .listRowBackground(router.selection == .project(project.id) ? Color.accentColor.opacity(0.18) : nil)
                     inlineFileTree(for: .project(project.id))
                 }
-            } label: { Label("專案", systemImage: "square.stack.3d.up") }
+            } label: { Label("專案 · \(session.currentProjectLabel)", systemImage: "square.stack.3d.up") }
 
             Label("搜尋", systemImage: "magnifyingglass").tag(SidebarItem.search)
             inlineFileTree(for: .search)
