@@ -77,7 +77,7 @@ struct CommitDiff: View {
                     diffMode: $diffMode,
                     scrollAnchor: $scrollAnchor,
                     showHeaderBar: true,
-                    showModePickerInHeader: false
+                    showModePickerInHeader: true
                 )
                 .navigationTitle(change.fileName.isEmpty ? "檔案差異" : change.fileName)
                 .navigationBarTitleDisplayMode(.inline)
@@ -87,10 +87,6 @@ struct CommitDiff: View {
                             Label("結束全螢幕", systemImage: "arrow.down.right.and.arrow.up.left")
                         }
                         .keyboardShortcut(.escape, modifiers: [])
-                    }
-                    ToolbarItem(placement: .principal) {
-                        DiffModePicker(mode: $diffMode)
-                            .frame(maxWidth: 260)
                     }
                 }
             }

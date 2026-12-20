@@ -258,6 +258,7 @@ struct PRFullScreenDiffCover: View {
     @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
     @State private var showFileMenu = false
@@ -280,7 +281,7 @@ struct PRFullScreenDiffCover: View {
                             set: { scrollAnchors[change.displayPath] = $0 }
                         ),
                         showHeaderBar: true,
-                        showModePickerInHeader: false,
+                        showModePickerInHeader: horizontalSizeClass == .compact,
                         onTapFileTitle: orderedFiles.isEmpty ? nil : { showFileMenu = true }
                     ) {
                         EmptyView()
@@ -302,9 +303,11 @@ struct PRFullScreenDiffCover: View {
                     .keyboardShortcut(.escape, modifiers: [])
                 }
 
-                ToolbarItem(placement: .principal) {
-                    DiffModePicker(mode: $diffMode)
-                        .frame(maxWidth: 260)
+                if horizontalSizeClass == .regular {
+                    ToolbarItem(placement: .principal) {
+                        DiffModePicker(mode: $diffMode)
+                            .frame(maxWidth: 260)
+                    }
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
