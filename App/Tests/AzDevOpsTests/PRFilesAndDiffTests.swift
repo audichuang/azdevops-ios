@@ -776,4 +776,102 @@ struct PRFilesAndDiffTests {
         #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/Inc.swift"])
         #expect(!model.loadingChanges)
     }
+
+    @Test func failedComparisonSwitchDoesNotStrandInFlightFileLoad() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        let prJSON = """
+        {
+          "pullRequestId": 22,
+          "status": "active",
+          "createdBy": {"id": "u1", "displayName": "Ann"},
+          "creationDate": "2026-01-01T00:00:00Z",
+          "title": "PR 22",
+          "sourceRefName": "refs/heads/feat",
+          "targetRefName": "refs/heads/main",
+          "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(prJSON.utf8))
+
+        final class FailedSwitchFileTransport: Transport, @unchecked Sendable {
+            let prJSON: String
+            let itemStarted = Gate()
+            let itemGate = Gate()
+            init(prJSON: String) { self.prJSON = prJSON }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let compareTo = query.first { $0.name == "$compareTo" }?.value ?? "0"
+
+                if path.hasSuffix("/pullrequests/22") {
+                    return (Data(prJSON.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/iterations") {
+                    let json = #"{"value":[{"id":1,"sourceRefCommit":{"commitId":"src1"},"commonRefCommit":{"commitId":"base0"}},{"id":2,"sourceRefCommit":{"commitId":"src2"},"commonRefCommit":{"commitId":"base0"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/iterations/2/changes") {
+                    if compareTo == "1" {
+                        return (Data(#"{"message":"Switch failed"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+                    }
+                    let json = #"{"changeEntries":[{"changeType":"edit","item":{"path":"/Sources/File.swift"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/items") {
+                    await itemStarted.open()
+                    await itemGate.wait()
+                    let version = query.first { $0.name == "versionDescriptor.version" }?.value ?? ""
+                    let body = version == "base0" ? "old text" : "new text"
+                    return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = FailedSwitchFileTransport(prJSON: prJSON)
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let suite = "PRFailedSwitchFile-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+        let change = try #require(model.changes.first)
+
+        let fileTask = Task { try await model.loadFileContents(for: change, client: client) }
+        await transport.itemStarted.wait()
+
+        // Trigger a failing comparison switch while the current file is loading.
+        await model.selectComparison(IterationComparison(targetIterationId: 2, baseIterationId: 1), client: client)
+        #expect(model.actionError != nil)
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 2, baseIterationId: 0))
+
+        // Release file fetch: it must complete with the text rather than throwing CancellationError.
+        await transport.itemGate.open()
+        let content = try await fileTask.value
+        #expect(content == .text(original: "old text", modified: "new text"))
+        #expect(model.cachedFileContents(for: change) == .text(original: "old text", modified: "new text"))
+    }
 }

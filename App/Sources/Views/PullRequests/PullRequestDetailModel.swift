@@ -281,7 +281,6 @@ final class PullRequestDetailModel {
         guard changes.contains(change) else {
             throw CancellationError()
         }
-        let gen = changesGen
         let cacheKey = fileCacheKey(comparison: comp, change: change)
         if let cached = fileContentCache[cacheKey] {
             return cached
@@ -317,7 +316,7 @@ final class PullRequestDetailModel {
             let newText: String = if case let .text(s)? = n { s } else { "" }
             content = .text(original: oldText, modified: newText)
         }
-        guard !Task.isCancelled, changesGen == gen, activeComparison == comp, changes.contains(change) else {
+        guard !Task.isCancelled && activeComparison == comp && changes.contains(change) else {
             throw CancellationError()
         }
         fileContentCache[cacheKey] = content
