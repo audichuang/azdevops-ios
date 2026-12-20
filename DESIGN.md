@@ -166,6 +166,9 @@ A status colour on a 12% tint of itself drops to about 4.3:1 contrast. Pill text
 ### Diff and code
 The diff palette follows GitHub: line background, a stronger word-level highlight, and a gutter tint for added and deleted lines, plus a blue hunk header. Code and diff text use `diffText` on `codeBG` rather than `.primary`, so the diff stays readable whatever surface sits behind it.
 
+### Show relationships, don't list them
+When a screen holds two or more things that relate (a branch merging into another, a state moving to the next, a count against a limit), draw the relationship instead of stacking one form row per value. The user's example: source and target branches are a route with an arrow, not two pickers. `CreatePullRequestSheet.branchesSection` is the reference: two nodes joined by a line and arrow, with what travels along it (commits, files) written on the line. Form rows are still right for independent settings (title, draft toggle).
+
 ## Typography
 
 - Only Dynamic Type styles. Rows use `Theme.Font.rowTitle` / `rowMeta` / `rowCaption`, with meta and caption in `.secondary`. Code is the one exception and uses a fixed monospaced size, because Dynamic Type would break column alignment; the user changes it with the in-app font size control instead.
