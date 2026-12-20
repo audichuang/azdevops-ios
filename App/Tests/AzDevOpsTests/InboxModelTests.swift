@@ -196,17 +196,22 @@ struct InboxModelTests {
     }
 
     @Test func editedAssignedItemReplacesOrDropsFromInbox() {
-        func item(_ state: String, assignee: Bool = true) -> WorkItem {
+        func item(_ state: String, assignee: String? = "me") -> WorkItem {
             var f: [String: JSONValue] = ["System.Title": .string("T"), "System.WorkItemType": .string("Task"), "System.State": .string(state), "System.TeamProject": .string("P")]
-            if assignee { f["System.AssignedTo"] = .object(["id": .string("me"), "displayName": .string("Me")]) }
+            if let assignee { f["System.AssignedTo"] = .object(["id": .string(assignee), "displayName": .string(assignee)]) }
             return WorkItem(id: 7, rev: 1, fields: f)
         }
         let model = InboxModel()
         model.assigned = [item("Active")]
-        model.replaceAssigned(item("Doing"))
+        model.replaceAssigned(item("Doing"), me: "me")
         #expect(model.assigned.first?.state == "Doing")
-        model.replaceAssigned(item("Closed"))
+        model.replaceAssigned(item("Doing", assignee: "ann"), me: "me")
         #expect(model.assigned.isEmpty)
+        model.assigned = [item("Active")]
+        model.replaceAssigned(item("Closed"), me: "me")
+        #expect(model.assigned.isEmpty)
+        model.replaceAssigned(item("Active"), me: "me")  // closed, then reopened
+        #expect(model.assigned.map(\.id) == [7])
     }
 
     @Test func routerPRHandoffAndSidebarFileTreeAndDiffReaderState() throws {
@@ -335,11 +340,6 @@ struct InboxModelTests {
         }
     }
 
-    @Test func reviewSheetSuppressesParentAlertAndClearsActionErrorOnDismiss() async throws {
-        struct FailingVoteTransport: Transport {
-            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-                (Data(#"{"message":"Vote failed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
-            }
     @Test func voteByNonReviewerAddsThemEvenWhenFollowUpReloadFails() async throws {
         final class Transport401: Transport, @unchecked Sendable {
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -366,6 +366,11 @@ struct InboxModelTests {
         #expect(list.first?.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
     }
 
+    @Test func reviewSheetSuppressesParentAlertAndClearsActionErrorOnDismiss() async throws {
+        struct FailingVoteTransport: Transport {
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                (Data(#"{"message":"Vote failed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+            }
         }
 
         let samplePR = try pr(id: 14, reviewers: "[\(reviewer("me", vote: 0))]")

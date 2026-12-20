@@ -104,9 +104,10 @@ final class InboxModel {
     // MARK: Immediate local updates
 
     /// A work item edited from its detail page: keep the list in step, dropping it once it is done or unassigned.
-    func replaceAssigned(_ updated: WorkItem) {
-        guard let i = assigned.firstIndex(where: { $0.id == updated.id }) else { return }
-        if !Self.openAssigned([updated], styles: styles).isEmpty && updated.assignedTo != nil { assigned[i] = updated } else { assigned.remove(at: i) }
+    func replaceAssigned(_ updated: WorkItem, me: String?) {
+        var rest = assigned.filter { $0.id != updated.id }
+        if !Self.openAssigned([updated], styles: styles).isEmpty, let me, updated.assignedTo?.id == me { rest.append(updated) }
+        assigned = Self.openAssigned(rest, styles: styles)
     }
 
     /// Applies a PR write mutation immediately so returning to the inbox reflects the new vote/status before network reload finishes.
