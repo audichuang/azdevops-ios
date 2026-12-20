@@ -125,14 +125,57 @@ struct TagEditor: View {
     private func add() { tags = WorkItemDraft.adding(tag: input, to: tags); input = "" }
 }
 
+/// Priority as a strength scale: more bars = more urgent (P1 = 4 bars). Tapping the chosen one clears it.
 struct PriorityPicker: View {
     @Binding var priority: Int?
+
+    private static func tone(_ p: Int) -> Tone { p == 1 ? .danger : p == 2 ? .warning : .neutral }
+
     var body: some View {
-        Picker("優先順序", selection: $priority) {
-            Text("未設定").tag(Int?.none)
-            ForEach(1...4, id: \.self) { Text("P\($0)").tag(Int?.some($0)) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("優先順序")
+                Spacer()
+                Text(priority.map { "P\($0)" } ?? "未設定").foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                ForEach(1...4, id: \.self) { p in
+                    let on = priority == p
+                    let tone = Self.tone(p)
+                    Button { priority = on ? nil : p } label: {
+                        HStack(spacing: 5) {
+                            PriorityBars(level: 5 - p)
+                            Text("P\(p)").font(.caption.weight(.semibold)).monospacedDigit()
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .foregroundStyle(on ? tone.text : Color.secondary)
+                        .background(on ? tone.fill.opacity(0.14) : Color.clear, in: .capsule)
+                        .overlay(Capsule().strokeBorder(on ? tone.fill.opacity(0.5) : Color.primary.opacity(0.12)))
+                        .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("優先順序 P\(p)")
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityHint(on ? "再點一次清除" : "")
+                }
+            }
         }
-        .pickerStyle(.menu)
+        .padding(.vertical, 2)
+    }
+}
+
+/// Four rising bars, `level` of them filled.
+struct PriorityBars: View {
+    let level: Int
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 1.5) {
+            ForEach(1...4, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(i <= level ? AnyShapeStyle(.foreground) : AnyShapeStyle(.quaternary))
+                    .frame(width: 3, height: 3 + CGFloat(i) * 2.5)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
