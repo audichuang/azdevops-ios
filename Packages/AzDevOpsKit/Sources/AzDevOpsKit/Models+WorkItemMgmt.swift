@@ -81,6 +81,14 @@ public struct WorkItemUpdate: Decodable, Sendable, Hashable, Identifiable {
     public let fields: [String: Change]?
     public let relations: Relations?
 
+    /// The newest revision reports a 9999 sentinel as revisedDate; its real time is the ChangedDate change.
+    public var when: Date? {
+        if let d = revisedDate, d.timeIntervalSinceNow < 86_400 * 365 { return d }
+        guard let s = fields?["System.ChangedDate"]?.newValue?.string else { return nil }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    }
+
     public struct Change: Decodable, Sendable, Hashable { public let oldValue: JSONValue?; public let newValue: JSONValue? }
     public struct Relations: Decodable, Sendable, Hashable { public let added: [WorkItem.Relation]?; public let removed: [WorkItem.Relation]? }
 

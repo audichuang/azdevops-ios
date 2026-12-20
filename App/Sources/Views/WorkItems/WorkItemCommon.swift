@@ -44,7 +44,7 @@ struct WorkItemRow: View {
                     Text(verbatim: "#\(item.id)").monospacedDigit()
                     if showsProject, !item.project.isEmpty { Text("· " + item.project).lineLimit(1) }
                     if let changed = item.fields["System.ChangedDate"]?.string.flatMap(AzureJSONDate.parse) {
-                        Text("· " + changed.relative)
+                        Text("· " + changed.relative).lineLimit(1).fixedSize()
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)

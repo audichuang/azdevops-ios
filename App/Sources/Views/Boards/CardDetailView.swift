@@ -461,7 +461,7 @@ struct CardDetailView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(update.revisedBy?.displayName ?? "").font(.footnote.weight(.semibold))
-                                    if let date = update.revisedDate { Text(date.relative).font(.caption).foregroundStyle(.secondary) }
+                                    if let date = update.when { Text(date.relative).font(.caption).foregroundStyle(.secondary) }
                                 }
                                 ForEach(lines, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
                             }

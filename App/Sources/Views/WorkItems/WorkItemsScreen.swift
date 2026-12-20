@@ -61,6 +61,7 @@ final class WorkItemsModel {
         let args = ProcessInfo.processInfo.arguments
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         if let m = value("-wiMode"), let mode = Mode.allCases.first(where: { $0.rawValue == m || String(describing: $0) == m }) { self.mode = mode }
+        if let s = value("-wiScope"), let sc = WorkItemScope(rawValue: s) { scope = sc }
         if let raw = value("-openWorkItem"), let id = Int(raw) {
             if let found = items.first(where: { $0.id == id }) { selected = found }
             else { selected = (try? await client.workItems(ids: [id], fields: WorkItem.listFields))?.first }
@@ -78,6 +79,7 @@ struct WorkItemsScreen: View {
         NavigationSplitView {
             sidebar
                 .navigationTitle("工作項目")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar(removing: .sidebarToggle) // the sidebar-adaptable TabView already shows one
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) { header }

@@ -41,6 +41,7 @@ struct ProjectsScreen: View {
                 } footer: { Text("打勾的專案會出現在 Pull Request、看板與工作項目。") }
             }
             .navigationTitle("專案")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack(path: $path) {

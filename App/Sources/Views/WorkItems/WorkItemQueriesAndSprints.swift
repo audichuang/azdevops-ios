@@ -9,7 +9,8 @@ private struct ScopeMenus: View {
     @Binding var team: Team?
 
     var body: some View {
-        HStack(spacing: 8) {
+        let layout = teams.isEmpty ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
             Menu {
                 ForEach(projects) { p in
                     Button { project = p } label: { if p.id == project?.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) } }
@@ -22,8 +23,8 @@ private struct ScopeMenus: View {
                     }
                 } label: { Label(team?.name ?? "選擇團隊", systemImage: "person.2").lineLimit(1) }
             }
-            Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
     }
 }
@@ -42,7 +43,7 @@ struct QueriesSidebar: View {
         Group {
             if let active { resultsView(active) } else { queryList }
         }
-        .task(id: session.organization) { if project == nil { project = session.visibleProjects.first } }
+        .task(id: session.projects.count) { if project == nil { project = session.visibleProjects.first } }
         .task(id: project?.id) { await loadRoots() }
     }
 
@@ -101,6 +102,7 @@ struct QueriesSidebar: View {
         }
         .listStyle(.plain)
         .navigationTitle(query.name)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("查詢", systemImage: "chevron.backward") { active = nil } } }
     }
 
@@ -158,7 +160,7 @@ struct SprintsSidebar: View {
         }
         .listStyle(.insetGrouped)
         .refreshable { await loadIterations() }
-        .task(id: session.organization) { if project == nil { project = session.visibleProjects.first } }
+        .task(id: session.projects.count) { if project == nil { project = session.visibleProjects.first } }
         .task(id: project?.id) { await loadTeams() }
         .task(id: team?.id) { await loadIterations() }
     }

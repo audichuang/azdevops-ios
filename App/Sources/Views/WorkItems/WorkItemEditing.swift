@@ -95,7 +95,8 @@ struct TagEditor: View {
                 FlowRow(spacing: 6) {
                     ForEach(tags, id: \.self) { tag in
                         Button { tags.removeAll { $0 == tag } } label: {
-                            Label(tag, systemImage: "xmark.circle.fill").font(.caption.weight(.semibold))
+                            HStack(spacing: 4) { Text(tag); Image(systemName: "xmark.circle.fill") }.font(.caption.weight(.semibold))
+                                .lineLimit(1).fixedSize()
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(Color.indigo.opacity(0.14), in: .capsule)
                         }
@@ -266,7 +267,7 @@ struct NewWorkItemSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("建立") { Task { await create() } }.disabled(!canCreate) }
             }
-            .task {
+            .task(id: projects.count) {
                 if project.isEmpty { project = initialProject.flatMap { n in projects.first { $0.name == n }?.name } ?? projects.first?.name ?? "" }
             }
             .task(id: project) { await loadMeta() }
