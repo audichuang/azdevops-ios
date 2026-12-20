@@ -14,6 +14,7 @@ struct SearchScreen: View {
     @State private var path = NavigationPath()
     @State private var lookup: Lookup = .idle
     @Environment(AppRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     enum Lookup: Equatable { case idle, loading(String), notFound(String), failed(String) }
 
@@ -88,10 +89,7 @@ struct SearchScreen: View {
 
     /// Hand the repo to the Code section (tab on iPhone, sidebar on iPad): a nested RepoScreen stack under this one crashed SwiftUI navigation.
     private func openRepo(_ repo: CodeRepository) {
-        router.pendingRepoName = repo.name
-        router.expanded.insert("code"); router.expanded.insert("repo-" + repo.id)
-        router.selection = .repo(repo.id, .files)
-        router.compactTab = .code
+        router.requestOpenRepository(repo, isRegular: sizeClass == .regular)
     }
 
     @ViewBuilder private var lookupSection: some View {

@@ -28,6 +28,7 @@ struct CodeScreen: View {
         .task(id: browser.map(ObjectIdentifier.init)) { await browser?.reload() }
         .onChange(of: projects, initial: true) { _, _ in reconcile() }
         .onChange(of: router.pendingRepoName) { _, _ in reconcile() }
+        .onChange(of: router.pendingRepoId) { _, _ in reconcile() }
     }
 
     @ViewBuilder private func destination(_ route: CodeRoute, _ browser: CodeBrowser) -> some View {
@@ -101,6 +102,14 @@ struct CodeScreen: View {
         if let browser, !visible.contains(where: { $0.id == browser.repo.id }) {
             self.browser = nil
             path = []
+        }
+        if let id = router.pendingRepoId {
+            router.pendingRepoId = nil
+            if let repo = all.first(where: { $0.id == id }) {
+                opened = true
+                select(repo)
+                return
+            }
         }
         if let name = router.pendingRepoName, let repo = visible.first(where: { $0.name == name }) {
             router.pendingRepoName = nil

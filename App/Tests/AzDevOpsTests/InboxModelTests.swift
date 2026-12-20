@@ -134,6 +134,19 @@ struct InboxModelTests {
         #expect(afterVote.first?.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
     }
 
+    @Test func searchRepoHandoffIsByIdAndCompactOnly() throws {
+        let repo = try JSONDecoder().decode(CodeRepository.self, from: Data(#"{"id": "r9", "name": "same", "project": {"id": "p1", "name": "P"}, "webUrl": "https://dev.azure.com/o/P/_git/same"}"#.utf8))
+        let router = AppRouter(arguments: ["a"])
+        router.requestOpenRepository(repo, isRegular: false)
+        #expect(router.pendingRepoId == "r9")
+        #expect(router.compactTab == .code)
+        #expect(router.pendingRepoName == nil)
+        let wide = AppRouter(arguments: ["a"])
+        wide.requestOpenRepository(repo, isRegular: true)
+        #expect(wide.selection == .repo("r9", .files))
+        #expect(wide.pendingRepoId == nil)  // nothing stale left to fire after a later size-class change
+    }
+
     @Test func routerPRHandoffAndSidebarFileTreeAndDiffReaderState() throws {
         let created = try pr(id: 18, status: "active", draft: true)
         let router = AppRouter(arguments: ["a"])

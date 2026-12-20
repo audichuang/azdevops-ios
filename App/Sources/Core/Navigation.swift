@@ -139,6 +139,8 @@ final class AppRouter {
     var showProjects = false
     /// Repository name from -openRepo, resolved to an id once the sidebar has loaded the repositories.
     var pendingRepoName: String?
+    /// Repository id handed over from search on iPhone; consumed (or dropped when not found) by CodeScreen.
+    var pendingRepoId: String?
     /// Latest PR mutation published after a successful vote, status, draft, or completion write.
     var latestPRMutation: PullRequestMutation?
     private var prMutationSequence = 0
@@ -197,6 +199,17 @@ final class AppRouter {
     func requestOpenPullRequest(_ pr: PullRequest, isRegular: Bool) {
         lastCreatedPullRequest = pr
         openPullRequest(pr, isRegular: isRegular)
+    }
+
+    /// Search result handoff: the sidebar selects by id on iPad; the Code tab consumes pendingRepoId on iPhone.
+    func requestOpenRepository(_ repo: CodeRepository, isRegular: Bool) {
+        if isRegular {
+            expanded.insert("code"); expanded.insert("repo-" + repo.id)
+            selection = .repo(repo.id, .files)
+        } else {
+            pendingRepoId = repo.id
+            compactTab = .code
+        }
     }
 
     /// Consumes the pending PR once the target PR list is ready. Only the "全部" scope consumes on iPad.
