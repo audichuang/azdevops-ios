@@ -137,8 +137,8 @@ final class PullRequestDetailModel {
             iterations = try await its
             threads = try await ths
             policies = await pol
-            if selectedComparison == nil || !comparisonOptions.contains(selectedComparison!) {
-                selectedComparison = IterationComparison.defaultComparison(for: iterations)
+            if let selected = selectedComparison, !comparisonOptions.contains(selected) {
+                selectedComparison = nil
             }
             if let comp = activeComparison {
                 changes = try await client.changes(pr, iteration: comp.targetIterationId, base: comp.baseIterationId)
@@ -153,7 +153,8 @@ final class PullRequestDetailModel {
     func selectComparison(_ comparison: IterationComparison, client: AzureClient) async {
         guard comparison != activeComparison else { return }
         organizationKey = client.organization
-        selectedComparison = comparison
+        let defaultComp = IterationComparison.defaultComparison(for: iterations)
+        selectedComparison = (comparison == defaultComp) ? nil : comparison
         loadingChanges = true
         defer { loadingChanges = false }
         do {

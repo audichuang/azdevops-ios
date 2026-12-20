@@ -216,4 +216,87 @@ struct PRFilesAndDiffTests {
         #expect(plain.contains("500"))
         #expect(RichTextFallback.attributedString(for: "   \n ").characters.isEmpty)
     }
+
+    @Test func prLoadKeepsDefaultComparisonNilToFollowNewIterations() async throws {
+        let prJSON = """
+        {
+          "pullRequestId": 10,
+          "status": "active",
+          "createdBy": {"id": "u1", "displayName": "Ann"},
+          "creationDate": "2026-01-01T00:00:00Z",
+          "title": "PR 10",
+          "sourceRefName": "refs/heads/feat",
+          "targetRefName": "refs/heads/main",
+          "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(prJSON.utf8))
+
+        final class IterTransport: Transport, @unchecked Sendable {
+            let prJSON: String
+            nonisolated(unsafe) var maxIter = 2
+            init(prJSON: String) { self.prJSON = prJSON }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let json: String
+                if path.hasSuffix("/pullrequests/10") {
+                    json = prJSON
+                } else if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    json = #"{"value":[]}"#
+                } else if path.hasSuffix("/iterations") {
+                    let iters = (1...maxIter).map { i in
+                        #"{"id":\#(i),"sourceRefCommit":{"commitId":"src\#(i)"},"commonRefCommit":{"commitId":"base0"}}"#
+                    }.joined(separator: ",")
+                    json = #"{"value":[\#(iters)]}"#
+                } else if path.contains("/iterations/") && path.hasSuffix("/changes") {
+                    let iterPart = path.components(separatedBy: "/iterations/").last?.components(separatedBy: "/").first ?? "1"
+                    json = #"{"changeEntries":[{"changeType":"edit","item":{"path":"/Sources/Iter\#(iterPart).swift"}}]}"#
+                } else {
+                    json = "{}"
+                }
+                return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = IterTransport(prJSON: prJSON)
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let suite = "PRFollowLatest-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+        #expect(model.selectedComparison == nil, "initial load must keep selectedComparison nil to follow latest")
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 2, baseIterationId: 0))
+        #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/Iter2.swift"])
+
+        // New iteration 3 pushed: refresh must automatically advance to 0->3.
+        transport.maxIter = 3
+        await model.load(client)
+        #expect(model.selectedComparison == nil)
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 3, baseIterationId: 0))
+        #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/Iter3.swift"])
+
+        // Explicit non-default comparison survives refresh when it still exists.
+        let explicit = IterationComparison(targetIterationId: 2, baseIterationId: 1)
+        await model.selectComparison(explicit, client: client)
+        #expect(model.selectedComparison == explicit)
+        await model.load(client)
+        #expect(model.selectedComparison == explicit)
+        #expect(model.activeComparison == explicit)
+
+        // Switching explicitly back to latest all-changes resets selectedComparison to nil.
+        await model.selectComparison(IterationComparison(targetIterationId: 3, baseIterationId: 0), client: client)
+        #expect(model.selectedComparison == nil)
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 3, baseIterationId: 0))
+
+        // Stored selection that no longer exists resets to nil on refresh.
+        model.selectedComparison = IterationComparison(targetIterationId: 99, baseIterationId: 1)
+        await model.load(client)
+        #expect(model.selectedComparison == nil)
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 3, baseIterationId: 0))
+    }
 }
