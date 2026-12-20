@@ -20,7 +20,7 @@ public struct DemoTransport: Transport {
         else if path.hasSuffix("/connectionData") { body = ["authenticatedUser": ["id": DemoData.me]] }
         else if path.hasSuffix("/_apis/identities") { body = ["value": DemoData.people.map { ["id": $0.0, "providerDisplayName": $0.1] }] }
         else if path.contains("/_apis/git/repositories"), !path.contains("/pullrequests/"),
-                let data = try DemoCode.response(url) { return (data, Self.ok(url)) }
+                let data = try DemoCode.response(url, accept: request.value(forHTTPHeaderField: "Accept")) { return (data, Self.ok(url)) }
         else if path.hasSuffix("/git/pullrequests") { body = ["value": DemoData.pullRequests] }
         else if let id = path.firstMatch(of: #/pullrequests/(\d+)$/#).map({ Int($0.1)! }) { body = DemoData.pullRequests.first { ($0["pullRequestId"] as? Int) == id } ?? [:] }
         else if path.hasSuffix("/policy/evaluations") { body = ["value": DemoData.policies] }

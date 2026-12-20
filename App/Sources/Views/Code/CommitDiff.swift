@@ -44,13 +44,70 @@ struct CommitDiff: View {
     }
 }
 
-/// Reusable async commit diff pane backed by the shared `DiffViewer` (no PR thread adapter).
-struct CommitDiffPane<HeaderTrailing: View>: View {
-    enum Content: Equatable {
+/// Loads commit diff text only after checking blob metadata sizes so oversized blobs are never downloaded.
+enum CommitDiffLoader {
+    enum Content: Equatable, Sendable {
         case text(original: String, modified: String)
-        case unavailable
+        case unavailable(TextFileCheck.UnavailabilityReason)
     }
 
+    static func load(change: ChangeEntry, repository: String, client: AzureClient) async throws -> Content {
+        let ids = CommitDiffBlobResolver.blobIds(for: change)
+
+        if let oldId = ids.old, let newId = ids.new, oldId == newId {
+            // Pure rename with identical blob SHA: inspect and fetch once.
+            let meta = try await client.blobMetadata(repository: repository, objectId: oldId)
+            if meta.size > TextFileCheck.maxByteSize {
+                return .unavailable(.tooLarge(byteSize: meta.size))
+            }
+            let decoded = TextFileCheck.decodePlainText(try await client.blob(repository: repository, objectId: oldId))
+            switch decoded {
+            case let .text(same): return .text(original: same, modified: same)
+            case let .unavailable(reason): return .unavailable(reason)
+            }
+        }
+
+        async let oldMeta: GitBlobMetadata? = {
+            guard let id = ids.old else { return nil }
+            return try await client.blobMetadata(repository: repository, objectId: id)
+        }()
+        async let newMeta: GitBlobMetadata? = {
+            guard let id = ids.new else { return nil }
+            return try await client.blobMetadata(repository: repository, objectId: id)
+        }()
+        let (oMeta, nMeta) = try await (oldMeta, newMeta)
+        let maxSize = max(oMeta?.size ?? 0, nMeta?.size ?? 0)
+        if maxSize > TextFileCheck.maxByteSize {
+            return .unavailable(.tooLarge(byteSize: maxSize))
+        }
+
+        async let before: TextFileCheck.DecodedText? = {
+            guard let id = ids.old else { return nil }
+            return TextFileCheck.decodePlainText(try await client.blob(repository: repository, objectId: id))
+        }()
+        async let after: TextFileCheck.DecodedText? = {
+            guard let id = ids.new else { return nil }
+            return TextFileCheck.decodePlainText(try await client.blob(repository: repository, objectId: id))
+        }()
+        let (oDecoded, nDecoded) = try await (before, after)
+
+        switch (oDecoded, nDecoded) {
+        case let (.unavailable(r1), .unavailable(r2)):
+            if case .tooLarge = r1 { return .unavailable(r1) }
+            if case .tooLarge = r2 { return .unavailable(r2) }
+            return .unavailable(r2.byteSize >= r1.byteSize ? r2 : r1)
+        case let (.unavailable(reason), _), let (_, .unavailable(reason)):
+            return .unavailable(reason)
+        default:
+            let oldText: String = if case let .text(s)? = oDecoded { s } else { "" }
+            let newText: String = if case let .text(s)? = nDecoded { s } else { "" }
+            return .text(original: oldText, modified: newText)
+        }
+    }
+}
+
+/// Reusable async commit diff pane backed by the shared `DiffViewer` (no PR thread adapter).
+struct CommitDiffPane<HeaderTrailing: View>: View {
     let browser: CodeBrowser
     let change: ChangeEntry
     @Binding var diffMode: DiffDisplayMode
@@ -58,7 +115,7 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
     var showModePickerInHeader: Bool = true
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
 
-    @State private var content: Loadable<Content> = .loading
+    @State private var content: Loadable<CommitDiffLoader.Content> = .loading
 
     init(
         browser: CodeBrowser,
@@ -88,12 +145,8 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case let .failed(error):
                 ErrorBanner(error: error) { Task { await load() } }
-            case .loaded(.unavailable):
-                ContentUnavailableView(
-                    "沒有可顯示的文字差異",
-                    systemImage: "doc",
-                    description: Text("檔案超過 300 KB 或是二進位檔。")
-                )
+            case let .loaded(.unavailable(reason)):
+                unavailableView(reason)
             case let .loaded(.text(original, modified)):
                 DiffViewer(
                     original: original,
@@ -112,37 +165,54 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
         .task(id: loadKey) { await load() }
     }
 
+    private func unavailableView(_ reason: TextFileCheck.UnavailabilityReason) -> some View {
+        VStack(spacing: 0) {
+            if showHeaderBar {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(change.fileName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(change.displayPath)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    Spacer(minLength: 8)
+                    headerTrailing()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.bar)
+                Divider()
+            }
+
+            let title: String = switch reason {
+            case .tooLarge: "檔案超過 300 KB"
+            case .binary: "無法預覽二進位檔"
+            }
+            let formattedSize = ByteCountFormatter.string(fromByteCount: reason.byteSize, countStyle: .file)
+            let descriptionText: String = switch reason {
+            case .tooLarge: "檔案大小 \(formattedSize)，無法顯示文字差異。"
+            case .binary: "二進位檔（\(formattedSize)），無法顯示文字差異。"
+            }
+
+            ContentUnavailableView(
+                title,
+                systemImage: "doc",
+                description: Text(descriptionText)
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func load() async {
         content = .loading
-        let repo = browser.repo.id
-        let client = browser.client
-        let ids = CommitDiffBlobResolver.blobIds(for: change)
-
-        @Sendable func text(_ id: String?) async throws -> String? {
-            guard let id else { return "" }
-            return try await CodeFile.plainText(client.blob(repository: repo, objectId: id))
-        }
-
         do {
-            let oldText: String?
-            let newText: String?
-            if let oldId = ids.old, let newId = ids.new, oldId == newId {
-                // Pure rename with identical blob SHA: fetch once.
-                let same = try await text(oldId)
-                oldText = same
-                newText = same
-            } else {
-                async let before = text(ids.old)
-                async let after = text(ids.new)
-                oldText = try await before
-                newText = try await after
-            }
+            let loaded = try await CommitDiffLoader.load(change: change, repository: browser.repo.id, client: browser.client)
             guard !Task.isCancelled else { return }
-            guard let old = oldText, let new = newText else {
-                content = .loaded(.unavailable)
-                return
-            }
-            content = .loaded(.text(original: old, modified: new))
+            content = .loaded(loaded)
         } catch {
             if !Task.isCancelled { content = .failed(error) }
         }

@@ -96,4 +96,62 @@ struct CodeBrowserTests {
             return
         }
     }
+
+    @Test func commitDiffChecksBlobSizeBeforeDownloadingBlobs() async throws {
+        final class RecordingTransport: Transport, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _requests: [(path: String, accept: String?)] = []
+            let sizes: [String: Int64]
+            let payloads: [String: Data]
+
+            init(sizes: [String: Int64], payloads: [String: Data] = [:]) {
+                self.sizes = sizes
+                self.payloads = payloads
+            }
+
+            var requests: [(path: String, accept: String?)] {
+                lock.withLock { _requests }
+            }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let accept = request.value(forHTTPHeaderField: "Accept")
+                lock.withLock { _requests.append((url.path(), accept)) }
+                let id = url.lastPathComponent
+                if accept?.contains("application/json") == true {
+                    let size = sizes[id] ?? 0
+                    let json = #"{"objectId":"\#(id)","size":\#(size)}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                let data = payloads[id] ?? Data()
+                return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        // 1. Oversized new blob: metadata is fetched, raw octet-stream download is skipped for BOTH sides.
+        let bigChange = try JSONDecoder().decode(
+            ChangeEntry.self,
+            from: Data(#"{"changeType":"edit","item":{"path":"/Data/big.txt","objectId":"newBig","originalObjectId":"oldSmall"}}"#.utf8)
+        )
+        let bigTransport = RecordingTransport(sizes: ["oldSmall": 120, "newBig": 450_000])
+        let bigClient = AzureClient(organization: "org", token: "t", transport: bigTransport)
+        let bigResult = try await CommitDiffLoader.load(change: bigChange, repository: "r1", client: bigClient)
+        #expect(bigResult == .unavailable(.tooLarge(byteSize: 450_000)))
+        #expect(bigTransport.requests.allSatisfy { $0.accept == "application/json" }, "must not download raw blob bytes when either side exceeds 300 KB")
+        #expect(bigTransport.requests.count == 2)
+
+        // 2. Small text blobs: metadata check passes, then both blobs download and decode.
+        let smallChange = try JSONDecoder().decode(
+            ChangeEntry.self,
+            from: Data(#"{"changeType":"edit","item":{"path":"/Sources/App.swift","objectId":"newOk","originalObjectId":"oldOk"}}"#.utf8)
+        )
+        let smallTransport = RecordingTransport(
+            sizes: ["oldOk": 3, "newOk": 3],
+            payloads: ["oldOk": Data("old".utf8), "newOk": Data("new".utf8)]
+        )
+        let smallClient = AzureClient(organization: "org", token: "t", transport: smallTransport)
+        let smallResult = try await CommitDiffLoader.load(change: smallChange, repository: "r1", client: smallClient)
+        #expect(smallResult == .text(original: "old", modified: "new"))
+        #expect(smallTransport.requests.filter { $0.accept == "application/octet-stream" }.count == 2)
+    }
 }

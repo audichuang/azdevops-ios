@@ -61,7 +61,7 @@ enum DemoCode {
         return files
     }
 
-    static func response(_ url: URL) throws -> Data? {
+    static func response(_ url: URL, accept: String? = nil) throws -> Data? {
         let path = url.path()
         func query(_ key: String) -> String? {
             URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == key }?.value
@@ -111,12 +111,17 @@ enum DemoCode {
             return try json(["treeEntries": entries])
         }
         if path.contains("/blobs/") {
-            switch url.lastPathComponent {
-            case "icon": return icon
-            case "binary": return binary
-            case "large": return Data(repeating: 65, count: largeSize)
-            default: return blobs[url.lastPathComponent].map { Data($0.utf8) }
+            let id = url.lastPathComponent
+            let raw: Data? = switch id {
+            case "icon": icon
+            case "binary": binary
+            case "large": Data(repeating: 65, count: largeSize)
+            default: blobs[id].map { Data($0.utf8) }
             }
+            if accept?.contains("application/json") == true, let raw {
+                return try json(["objectId": id, "size": raw.count])
+            }
+            return raw
         }
         if path.hasSuffix("/commits") {
             let start = head("searchCriteria.itemVersion.version") + (Int(query("$skip") ?? "") ?? 0)

@@ -59,6 +59,10 @@ extension AzureClient {
         }
     }
 
+    public func blobMetadata(repository: String, objectId: String) async throws -> GitBlobMetadata {
+        try await get(gitURL(repository, "blobs/\(objectId)"))
+    }
+
     public func blob(repository: String, objectId: String) async throws -> Data {
         try await data("GET", gitURL(repository, "blobs/\(objectId)"), accept: "application/octet-stream")
     }

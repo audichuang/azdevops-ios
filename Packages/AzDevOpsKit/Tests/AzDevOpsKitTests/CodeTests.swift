@@ -35,6 +35,11 @@ private final class FixtureBundle {}
         #expect(sample.changes.files.last?.originalPath == "/src/Utils.swift")
         let link = sample.repository.link(path: "/a+b & c#1", ref: sample.ref)
         #expect(link.absoluteString.contains("path=/a%2Bb%20%26%20c%231&version=GBfeature/cleanup"))
+
+        let metaURL = try #require(bundle.url(forResource: "blob_metadata", withExtension: "json"))
+        let blobMeta = try AzureJSON.decoder.decode(GitBlobMetadata.self, from: Data(contentsOf: metaURL))
+        #expect(blobMeta.objectId == "3d4253120bd18ac9eef22aa4e7dada538df74474")
+        #expect(blobMeta.size == 262)
     }
 
     private struct RefTransport: Transport {
@@ -77,7 +82,9 @@ private final class FixtureBundle {}
         #expect(image.starts(with: [0x89, 0x50, 0x4e, 0x47]) && icon.size == Int64(image.count))
         let source = try await api.directory(repository: repo.id, path: "/Sources", ref: head)
         let swift = try #require(source.first { $0.name == "App.swift" })
+        let swiftMeta = try await api.blobMetadata(repository: repo.id, objectId: swift.objectId)
         let bytes = try await api.blob(repository: repo.id, objectId: swift.objectId)
+        #expect(swiftMeta.size == Int64(bytes.count))
         #expect(String(decoding: bytes, as: UTF8.self).contains("import SwiftUI"))
         let list = try await api.commits(repository: repo.id, ref: head, skip: 0, top: 2)
         #expect(list.count == 2 && list.first?.id == head.objectId)
@@ -101,7 +108,9 @@ extension LiveTests {
         let root = try await client.directory(repository: repo.id, path: "/", ref: head)
         #expect(root.contains { $0.isFolder && $0.name == "src" })
         let readme = try #require(root.first { $0.name == "README.md" })
+        let readmeMeta = try await client.blobMetadata(repository: repo.id, objectId: readme.objectId)
         let bytes = try await client.blob(repository: repo.id, objectId: readme.objectId)
+        #expect(readmeMeta.objectId == readme.objectId && readmeMeta.size == Int64(bytes.count))
         #expect(readme.size == Int64(bytes.count) && String(decoding: bytes, as: UTF8.self).contains("Mobile App"))
         let cleanup = try #require(branches.first { $0.shortName == "feature/cleanup" })
         let first = try await client.commits(repository: repo.id, ref: cleanup, skip: 0, top: 1)

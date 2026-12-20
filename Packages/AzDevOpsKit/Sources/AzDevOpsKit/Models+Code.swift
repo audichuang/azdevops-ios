@@ -49,6 +49,11 @@ public struct GitItem: Identifiable, Decodable, Hashable, Sendable {
     public var isFolder: Bool { gitObjectType == "tree" }
 }
 
+public struct GitBlobMetadata: Decodable, Hashable, Sendable {
+    public let objectId: String
+    public let size: Int64
+}
+
 struct GitTree: Decodable {
     struct Entry: Decodable {
         let objectId: String

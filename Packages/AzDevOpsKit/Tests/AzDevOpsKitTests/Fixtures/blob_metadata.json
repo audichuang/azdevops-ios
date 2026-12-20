@@ -1,0 +1,13 @@
+{
+  "objectId": "3d4253120bd18ac9eef22aa4e7dada538df74474",
+  "size": 262,
+  "url": "https://dev.azure.com/example-org/00000000-0000-0000-0000-000000000001/_apis/git/repositories/00000000-0000-0000-0000-000000000002/blobs/3d4253120bd18ac9eef22aa4e7dada538df74474",
+  "_links": {
+    "self": {
+      "href": "https://dev.azure.com/example-org/00000000-0000-0000-0000-000000000001/_apis/git/repositories/00000000-0000-0000-0000-000000000002/blobs/3d4253120bd18ac9eef22aa4e7dada538df74474"
+    },
+    "repository": {
+      "href": "https://dev.azure.com/example-org/00000000-0000-0000-0000-000000000001/_apis/git/repositories/00000000-0000-0000-0000-000000000002"
+    }
+  }
+}
