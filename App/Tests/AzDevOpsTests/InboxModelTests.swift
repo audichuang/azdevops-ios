@@ -122,6 +122,16 @@ struct InboxModelTests {
             me: "me"
         )
         #expect(afterAbandonAll.first(where: { $0.id == 17 })?.status == "abandoned")
+
+        // A3: PullRequestsScreen.applying must update the reviewer's vote on .voted.
+        let afterVote = PullRequestsScreen.applying(
+            PullRequestMutation(sequence: 6, kind: .voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved)),
+            to: [unvotedPR],
+            status: .active,
+            scope: .reviewing,
+            me: "me"
+        )
+        #expect(afterVote.first?.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
     }
 
     @Test func routerPRHandoffAndSidebarFileTreeAndDiffReaderState() throws {
@@ -158,5 +168,68 @@ struct InboxModelTests {
         #expect(router.sidebarFileTree != nil)
         router.clearSidebarFileTreeIfPR(18)
         #expect(router.sidebarFileTree == nil)
+    }
+
+    @Test func voteWhenFollowUpReloadFailsPublishesVotedWithoutStaleUpdated() async throws {
+        let initialPR = try pr(id: 9, reviewers: "[\(reviewer("me", vote: 0))]")
+        let freshPRJSON = """
+        {"pullRequestId": 9, "status": "active", "isDraft": false, "mergeStatus": "succeeded",
+         "createdBy": {"id": "u1", "displayName": "Ann"}, "creationDate": "2026-01-09T00:00:00Z", "title": "PR 9",
+         "sourceRefName": "refs/heads/f", "targetRefName": "refs/heads/main",
+         "repository": {"id": "r1", "name": "repo"}, "reviewers": [\(reviewer("me", vote: 10))]}
+        """
+
+        final class VoteReloadTransport: Transport, @unchecked Sendable {
+            let freshPRJSON: String
+            nonisolated(unsafe) var failGetPR = true
+            init(freshPRJSON: String) { self.freshPRJSON = freshPRJSON }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                if request.httpMethod == "PUT", path.contains("/reviewers/") {
+                    return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/pullrequests/9") {
+                    if failGetPR {
+                        return (Data(#"{"message":"Temporary failure"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+                    }
+                    return (Data(freshPRJSON.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = VoteReloadTransport(freshPRJSON: freshPRJSON)
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+
+        // 1. PUT succeeds, follow-up GET fails: only .voted is published, inbox count does not revert.
+        let model = PullRequestDetailModel(pr: initialPR)
+        let inbox = InboxModel()
+        inbox.awaitingReview = [initialPR]
+        var published: [PullRequestMutation.Kind] = []
+        let ok = await model.vote(.approved, reviewerId: "me", client: client) { kind in
+            published.append(kind)
+            inbox.applyMutation(PullRequestMutation(sequence: published.count, kind: kind), me: "me")
+        }
+        #expect(ok == true)
+        #expect(published == [.voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved)])
+        #expect(inbox.awaitingReview.isEmpty)
+        #expect(model.pr.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
+
+        // 2. PUT succeeds, follow-up GET succeeds: both .voted and .updated(freshPR) are published.
+        transport.failGetPR = false
+        let model2 = PullRequestDetailModel(pr: initialPR)
+        var published2: [PullRequestMutation.Kind] = []
+        let ok2 = await model2.vote(.approved, reviewerId: "me", client: client) { kind in
+            published2.append(kind)
+        }
+        #expect(ok2 == true)
+        #expect(published2.count == 2)
+        #expect(published2[0] == .voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved))
+        if case let .updated(updatedPR) = published2[1] {
+            #expect(updatedPR.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
+        } else {
+            Issue.record("Expected .updated after successful reload")
+        }
     }
 }

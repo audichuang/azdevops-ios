@@ -51,7 +51,7 @@ public struct Reviewer: Decodable, Sendable, Hashable, Identifiable {
     public let uniqueName: String?
     public let imageUrl: String?
     public let descriptor: String?
-    public let vote: Int
+    public var vote: Int
     public let isRequired: Bool?
     public let hasDeclined: Bool?
     public let isFlagged: Bool?
@@ -99,7 +99,7 @@ public struct PullRequest: Decodable, Sendable, Hashable, Identifiable {
     public let targetRefName: String
     public let mergeStatus: String?
     public let isDraft: Bool?
-    public let reviewers: [Reviewer]?
+    public var reviewers: [Reviewer]?
     public var labels: [PullRequestLabel]?
     public let repository: Repository
     public let lastMergeSourceCommit: CommitRef?
@@ -111,6 +111,15 @@ public struct PullRequest: Decodable, Sendable, Hashable, Identifiable {
     public var sourceBranch: String { sourceRefName.replacingOccurrences(of: "refs/heads/", with: "") }
     public var targetBranch: String { targetRefName.replacingOccurrences(of: "refs/heads/", with: "") }
     public var projectName: String { repository.project?.name ?? "" }
+
+    public func withVote(_ vote: Vote, for reviewerId: String) -> PullRequest {
+        var copy = self
+        if var list = copy.reviewers, let idx = list.firstIndex(where: { $0.id == reviewerId }) {
+            list[idx].vote = vote.rawValue
+            copy.reviewers = list
+        }
+        return copy
+    }
 }
 
 public struct PolicyEvaluation: Decodable, Sendable, Hashable, Identifiable {

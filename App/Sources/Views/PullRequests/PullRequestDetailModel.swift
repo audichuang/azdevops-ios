@@ -149,7 +149,8 @@ final class PullRequestDetailModel {
         return out.isEmpty ? MergeStrategy.allCases : out
     }
 
-    func load(_ client: AzureClient) async {
+    @discardableResult
+    func load(_ client: AzureClient) async -> Bool {
         detailGen += 1
         let dGen = detailGen
         changesGen += 1
@@ -181,16 +182,16 @@ final class PullRequestDetailModel {
             loadedPolicies = await pol
         } catch {
             if !Task.isCancelled, detailGen == dGen, !(error is CancellationError) { self.error = error }
-            return
+            return false
         }
-        guard !Task.isCancelled, detailGen == dGen else { return }
+        guard !Task.isCancelled, detailGen == dGen else { return false }
 
         pr = loadedPR
         iterations = loadedIterations
         threads = loadedThreads
         policies = loadedPolicies
 
-        guard changesGen == cGen else { return }
+        guard changesGen == cGen else { return true }
 
         let nextOptions = IterationComparison.options(for: loadedIterations)
         let nextSelected: IterationComparison?
@@ -207,14 +208,16 @@ final class PullRequestDetailModel {
             } else {
                 loadedChanges = []
             }
-            guard !Task.isCancelled, changesGen == cGen else { return }
+            guard !Task.isCancelled, changesGen == cGen else { return true }
 
             selectedComparison = nextSelected
             changes = loadedChanges
             loadingChanges = false
             reloadViewedState()
+            return true
         } catch {
             if !Task.isCancelled, changesGen == cGen, !(error is CancellationError) { self.error = error }
+            return true
         }
     }
 
@@ -331,6 +334,38 @@ final class PullRequestDetailModel {
         }
         fileContentCache[cacheKey] = content
         return content
+    }
+
+    @discardableResult
+    func vote(
+        _ vote: Vote,
+        reviewerId: String,
+        client: AzureClient,
+        onMutation: (PullRequestMutation.Kind) -> Void
+    ) async -> Bool {
+        actionError = nil
+        if client.organization == DemoTransport.organization {
+            actionError = "示範資料不會送出變更。"
+            return false
+        }
+        let prId = pr.id
+        let repoId = pr.repository.id
+        do {
+            try await client.vote(pr, reviewerId: reviewerId, vote: vote)
+        } catch let e as APIError where e.typeKey == "GitPullRequestStaleException" {
+            await load(client)
+            actionError = "Pull Request 已被別人更新，已重新整理，請再操作一次。"
+            return false
+        } catch {
+            actionError = error.localizedDescription
+            return false
+        }
+        pr = pr.withVote(vote, for: reviewerId)
+        onMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: reviewerId, vote: vote))
+        if await load(client) {
+            onMutation(.updated(pr))
+        }
+        return true
     }
 
     func perform(_ client: AzureClient, _ action: @escaping () async throws -> Void) async {

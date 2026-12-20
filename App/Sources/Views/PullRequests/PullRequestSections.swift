@@ -314,15 +314,11 @@ struct SubmitReviewSheet: View {
     private func submit(_ vote: Vote) async {
         guard let client = session.client, let me = session.myIdentityId else { return }
         busyVote = vote
-        let prId = model.pr.id
-        let repoId = model.pr.repository.id
-        await model.perform(client) {
-            try await client.vote(model.pr, reviewerId: me, vote: vote)
-            router.publishPRMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: me, vote: vote))
+        let ok = await model.vote(vote, reviewerId: me, client: client) {
+            router.publishPRMutation($0)
         }
         busyVote = nil
-        if model.actionError == nil {
-            router.publishPRMutation(.updated(model.pr))
+        if ok {
             dismiss()
         }
     }
