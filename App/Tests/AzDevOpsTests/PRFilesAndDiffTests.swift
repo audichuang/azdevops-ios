@@ -426,4 +426,34 @@ struct PRFilesAndDiffTests {
         let pair = try await model.loadFileContents(for: newEditChange, client: client)
         #expect(pair.original == "v1 original" && pair.modified == "v2 modified")
     }
+
+    @Test func nonLatestComparisonHidesInlineThreadsButKeepsFileCounts() async throws {
+        let client = AzureClient(organization: DemoTransport.organization, token: DemoTransport.token, transport: DemoTransport())
+        let pr = try #require(try await client.pullRequests(project: nil, status: .active).first)
+        let suite = "PROlderComparisonThreads-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+        let tokenStore = try #require(model.orderedFiles.first { $0.displayPath.hasSuffix("TokenStore.swift") })
+        let fullCount = model.commentCount(for: tokenStore)
+        #expect(fullCount > 0)
+        #expect(model.isLatestAllChangesComparison)
+        #expect(model.inlineThreads(for: tokenStore).count == fullCount)
+
+        // Switch to incremental comparison (1 -> 2): inline threads hidden, file count preserved.
+        let older = try #require(model.comparisonOptions.first { $0 != model.activeComparison })
+        await model.selectComparison(older, client: client)
+        #expect(!model.isLatestAllChangesComparison)
+        let olderTokenStore = try #require(model.orderedFiles.first { $0.displayPath.hasSuffix("TokenStore.swift") })
+        #expect(model.inlineThreads(for: olderTokenStore).isEmpty, "older comparison must not show inline threads")
+        #expect(model.commentCount(for: olderTokenStore) == fullCount, "file-level thread count must be preserved")
+
+        // Switch back to latest all changes restores inline threads.
+        await model.switchToLatestAllChanges(client: client)
+        #expect(model.isLatestAllChangesComparison)
+        #expect(model.selectedComparison == nil)
+        #expect(model.inlineThreads(for: tokenStore).count == fullCount)
+    }
 }

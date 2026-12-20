@@ -58,6 +58,14 @@ final class PullRequestDetailModel {
         selectedComparison ?? IterationComparison.defaultComparison(for: iterations)
     }
 
+    var isLatestAllChangesComparison: Bool {
+        guard let active = activeComparison,
+              let latest = IterationComparison.defaultComparison(for: iterations) else {
+            return false
+        }
+        return active == latest
+    }
+
     var activeIterationId: Int {
         activeComparison?.targetIterationId ?? latestIteration?.id ?? 0
     }
@@ -84,6 +92,16 @@ final class PullRequestDetailModel {
             guard let fp = t.threadContext?.filePath else { return false }
             return paths.contains(fp)
         }
+    }
+
+    /// Inline threads shown in the diff viewer are limited to the default "latest all changes" comparison.
+    func inlineThreads(for change: ChangeEntry) -> [PRThread] {
+        isLatestAllChangesComparison ? threads(for: change) : []
+    }
+
+    func switchToLatestAllChanges(client: AzureClient) async {
+        guard let latest = IterationComparison.defaultComparison(for: iterations) else { return }
+        await selectComparison(latest, client: client)
     }
 
     func isViewed(_ path: String) -> Bool {

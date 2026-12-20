@@ -504,38 +504,67 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
     @State private var contents: Loadable<PullRequestDetailModel.CachedFilePair> = .loading
 
     var body: some View {
-        Group {
-            switch contents {
-            case .loading:
-                ProgressView("載入檔案內容…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case let .failed(error):
-                ErrorBanner(error: error) {
-                    Task { await load(force: true) }
-                }
-            case let .loaded(pair):
-                DiffViewer(
-                    original: pair.original,
-                    modified: pair.modified,
-                    path: change.displayPath,
-                    changeType: change.changeType,
-                    originalPath: change.originalPath,
-                    threadAdapter: threadAdapter,
-                    mode: $diffMode,
-                    showHeaderBar: showHeaderBar,
-                    showModePickerInHeader: showModePickerInHeader,
-                    headerTrailing: headerTrailing
-                )
+        VStack(spacing: 0) {
+            if !model.isLatestAllChangesComparison {
+                olderComparisonBanner
+                Divider()
             }
+            Group {
+                switch contents {
+                case .loading:
+                    ProgressView("載入檔案內容…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case let .failed(error):
+                    ErrorBanner(error: error) {
+                        Task { await load(force: true) }
+                    }
+                case let .loaded(pair):
+                    DiffViewer(
+                        original: pair.original,
+                        modified: pair.modified,
+                        path: change.displayPath,
+                        changeType: change.changeType,
+                        originalPath: change.originalPath,
+                        threadAdapter: threadAdapter,
+                        mode: $diffMode,
+                        showHeaderBar: showHeaderBar,
+                        showModePickerInHeader: showModePickerInHeader,
+                        headerTrailing: headerTrailing
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: model.diffIdentity(for: change)) {
             await load(force: false)
         }
     }
 
-    private var threadAdapter: DiffThreadAdapter {
-        DiffThreadAdapter(
-            threads: model.threads(for: change),
+    private var olderComparisonBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle")
+                .foregroundStyle(.orange)
+            Text("舊版本比較不顯示行內留言")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button("切換回全部變更") {
+                guard let client = session.client else { return }
+                Task { await model.switchToLatestAllChanges(client: client) }
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.1))
+    }
+
+    private var threadAdapter: DiffThreadAdapter? {
+        guard model.isLatestAllChangesComparison else { return nil }
+        return DiffThreadAdapter(
+            threads: model.inlineThreads(for: change),
             onReply: { thread in
                 composer = .reply(thread: thread.id, parent: thread.comments.first?.id ?? 0)
             },
