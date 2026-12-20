@@ -1,0 +1,127 @@
+import SwiftUI
+import Observation
+import AzDevOpsKit
+
+enum WorkMode: String, CaseIterable, Identifiable, Hashable {
+    case board = "看板", assigned = "指派給我", recent = "最近更新", queries = "已存查詢", sprints = "Sprint"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .board: "rectangle.split.3x1"
+        case .assigned: "person.crop.circle"
+        case .recent: "clock"
+        case .queries: "list.bullet.rectangle"
+        case .sprints: "calendar.badge.clock"
+        }
+    }
+}
+
+enum RepoSection: String, CaseIterable, Identifiable, Hashable {
+    case files = "檔案", branches = "分支", commits = "提交紀錄"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .files: "folder"
+        case .branches: "arrow.triangle.branch"
+        case .commits: "clock.arrow.circlepath"
+        }
+    }
+}
+
+/// One leaf of the iPad sidebar. The detail column shows exactly one of these.
+enum SidebarItem: Hashable {
+    case inbox
+    case pr(PullRequestsScreen.Scope)
+    case work(WorkMode)
+    case repo(String, RepoSection)
+    case project(String)
+    case search
+}
+
+/// The five iPhone tabs.
+enum CompactTab: Hashable { case inbox, pullRequests, work, code, search }
+
+extension SidebarItem {
+    var compactTab: CompactTab {
+        switch self {
+        case .inbox: .inbox
+        case .pr, .project: .pullRequests
+        case .work: .work
+        case .repo: .code
+        case .search: .search
+        }
+    }
+}
+
+/// Selection shared by the iPad sidebar and the iPhone tab bar, so a size-class change keeps the place.
+/// Launch hooks (-tab, -openPR, -openRepo, -openWorkItem, -openProject, -openCard, -openQuery, -openSprint) map to a selection here.
+@MainActor @Observable
+final class AppRouter {
+    var selection: SidebarItem? = .inbox
+    var compactTab: CompactTab = .inbox
+    var expanded: Set<String> = []
+    var showSettings = false
+    var showProjects = false
+    /// Repository name from -openRepo, resolved to an id once the sidebar has loaded the repositories.
+    var pendingRepoName: String?
+
+    init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        func value(_ flag: String) -> String? {
+            arguments.firstIndex(of: flag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+        }
+        var item: SidebarItem = .inbox
+        if let tab = value("-tab")?.lowercased() {
+            switch tab {
+            case "pullrequests", "pr", "prs": item = .pr(.reviewing)
+            case "boards", "board", "work": item = .work(.board)
+            case "workitems": item = .work(.assigned)
+            case "queries": item = .work(.queries)
+            case "sprints": item = .work(.sprints)
+            case "code": item = .repo("", .files)
+            case "search": item = .search
+            case "projects": item = .project("")
+            case "settings": showSettings = true
+            default: item = .inbox
+            }
+        } else if value("-openPR") != nil { item = .pr(.all) }
+        else if value("-openRepo") != nil { item = .repo("", .files) }
+        else if value("-openCard") != nil { item = .work(.board) }
+        else if value("-openWorkItem") != nil { item = .work(.assigned) }
+        else if value("-openQuery") != nil { item = .work(.queries) }
+        else if arguments.contains("-openSprint") { item = .work(.sprints) }
+        else if value("-openProject") != nil { item = .project("") }
+        if let mode = value("-wiMode") {
+            if mode == "queries" || mode == "查詢" { item = .work(.queries) }
+            if mode == "sprints" || mode == "衝刺" { item = .work(.sprints) }
+        }
+        if case .work(.assigned) = item, let scope = value("-wiScope"), scope == WorkItemScope.recent.rawValue { item = .work(.recent) }
+        if case .pr = item, value("-openPR") != nil { item = .pr(.all) }
+        pendingRepoName = value("-openRepo")
+        selection = item
+        compactTab = item.compactTab
+        if arguments.contains("-showProjects") { showProjects = true }
+        switch item {
+        case .pr: expanded.insert("pr")
+        case .work: expanded.insert("work")
+        case .repo: expanded.insert("code")
+        case .project: expanded.insert("projects")
+        default: break
+        }
+    }
+}
+
+/// Avatar button that opens settings. Shown wherever the sidebar (which carries it on iPad) is not on screen.
+struct SettingsAvatarButton: ToolbarContent {
+    @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if sizeClass == .compact {
+                Button { router.showSettings = true } label: { Avatar(identity: session.meIdentity, size: 28) }
+                    .accessibilityLabel("設定與個人")
+            }
+        }
+    }
+}

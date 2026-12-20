@@ -1,0 +1,106 @@
+import SwiftUI
+import AzDevOpsKit
+
+/// 收件匣: a computed list of what needs the user, across projects.
+struct InboxScreen: View {
+    @Environment(Session.self) private var session
+    @State private var model = InboxModel()
+    @State private var actionError: String?
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("收件匣")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { SettingsAvatarButton() }
+                .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
+                .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
+        }
+        .task(id: session.myIdentityId) { await reload() }
+        .alert("操作失敗", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
+            Button("好") {}
+        } message: { Text(actionError ?? "") }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.state {
+        case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        case let .failed(error): ErrorBanner(error: error) { Task { await reload() } }
+        case .loaded:
+            if model.isEmpty {
+                ContentUnavailableView("都處理完了", systemImage: "checkmark.circle", description: Text("沒有等你審的 PR，也沒有需要處理的工作。"))
+            } else { list }
+        }
+    }
+
+    private var list: some View {
+        List {
+            Section { Text(model.summary).font(Theme.Font.rowMeta).foregroundStyle(.secondary) }
+            if !model.awaitingReview.isEmpty {
+                Section("等我審核（\(model.awaitingReview.count)）") {
+                    ForEach(model.awaitingReview) { pr in
+                        NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) }
+                            .swipeActions(edge: .leading) {
+                                Button("核准", systemImage: "checkmark") { Task { await approve(pr) } }.tint(Theme.voteApproved)
+                            }
+                    }
+                }
+            }
+            if !model.myPRs.isEmpty {
+                Section("我的 PR 有動靜（\(model.myPRs.count)）") {
+                    ForEach(model.myPRs) { status in
+                        NavigationLink(value: status.pr) { MyPRRow(status: status, me: session.myIdentityId) }
+                    }
+                }
+            }
+            if !model.assigned.isEmpty {
+                Section("指派給我（\(model.assigned.count)）") {
+                    ForEach(model.assigned) { item in
+                        NavigationLink(value: WorkItemRef(item)) {
+                            WorkItemRow(item: item, style: model.styles[item.project] ?? WorkItemStyle())
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await reload() }
+    }
+
+    private func reload() async {
+        guard let client = session.client else { return }
+        // The inbox is deliberately org-wide: the project switcher does not narrow it.
+        await model.load(client: client, me: session.myIdentityId, projects: [nil])
+    }
+
+    private func approve(_ pr: PullRequest) async {
+        guard let client = session.client, let me = session.myIdentityId else { return }
+        do { try await client.vote(pr, reviewerId: me, vote: .approved); await reload() }
+        catch { actionError = error.localizedDescription }
+    }
+}
+
+private struct MyPRRow: View {
+    let status: InboxModel.MyPRStatus
+    let me: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(status.pr.title).font(Theme.Font.rowTitle).lineLimit(2)
+            Text("!\(status.pr.id) · \(status.pr.repository.name) · \(status.pr.sourceBranch) → \(status.pr.targetBranch)")
+                .font(Theme.Font.rowMeta).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 6) {
+                if status.readyToComplete { Pill(text: "可以完成", systemImage: "checkmark.seal.fill", tone: .success) }
+                ForEach(status.reasons, id: \.self) { reason in
+                    switch reason {
+                    case .conflicts: Pill(text: "合併衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning)
+                    case .rejected: Pill(text: "有人拒絕", systemImage: "xmark.circle.fill", tone: .danger)
+                    case .waitingForAuthor: Pill(text: "等待作者", systemImage: "clock.fill", tone: .warning)
+                    case let .policyFailed(name): Pill(text: name, systemImage: "shield.slash", tone: .danger)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}

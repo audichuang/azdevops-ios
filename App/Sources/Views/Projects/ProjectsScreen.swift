@@ -1,95 +1,24 @@
 import SwiftUI
 import AzDevOpsKit
 
-struct ProjectsScreen: View {
-    enum Selection: Hashable { case profile, filter, project(Project) }
-
-    @Environment(Session.self) private var session
-    @State private var selection: Selection?
+/// A project's detail (teams, members, repos, recent work) in its own NavigationStack; the iPad sidebar picks the project.
+struct ProjectScreen: View {
+    let project: Project
     @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                Section {
-                    HStack(spacing: 12) {
-                        Avatar(identity: session.meIdentity, size: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.profile?.displayName ?? "個人資料").font(.headline)
-                            Text(session.organization ?? "").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .tag(Selection.profile)
-                }
-                Section("專案") {
-                    ForEach(session.projects) { project in
-                        let shown = session.selectedProjectIds.isEmpty || session.selectedProjectIds.contains(project.id)
-                        HStack(spacing: 10) {
-                            Image(systemName: "folder.fill").foregroundStyle(Theme.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(project.name).font(.headline)
-                                if let d = project.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                            }
-                            Spacer()
-                            if shown { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.voteApproved).accessibilityLabel("顯示中") }
-                        }
-                        .tag(Selection.project(project))
-                    }
-                }
-                Section {
-                    Label("管理顯示的專案", systemImage: "line.3.horizontal.decrease.circle").tag(Selection.filter)
-                } footer: { Text("打勾的專案會出現在 Pull Request、看板與工作項目。") }
-            }
-            .navigationTitle("專案")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            NavigationStack(path: $path) {
-                detailRoot
-                    .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
-                    .navigationDestination(for: TeamRoute.self) { TeamMembersView(route: $0) }
-                    .navigationDestination(for: IdentityRef.self) { MemberDetailView(member: $0) }
-            }
-        }
-        .onChange(of: selection) { _, _ in path = NavigationPath() }
-        .task(id: session.projects.count) {
-            // Screenshot hook: -openProject <name>
-            let args = ProcessInfo.processInfo.arguments
-            if selection == nil, let i = args.firstIndex(of: "-openProject"), i + 1 < args.count,
-               let p = session.projects.first(where: { $0.name == args[i + 1] }) { selection = .project(p) }
-        }
-    }
-
-    @ViewBuilder private var detailRoot: some View {
-        switch selection {
-        case .profile: ProfileView()
-        case .filter: Form { ProjectFilterSection() }.navigationTitle("顯示的專案").navigationBarTitleDisplayMode(.inline)
-        case let .project(p): ProjectDetailView(project: p).id(p.id)
-        case nil: ContentUnavailableView("選一個專案", systemImage: "folder")
+        NavigationStack(path: $path) {
+            ProjectDetailView(project: project)
+                .id(project.id)
+                .toolbar { SettingsAvatarButton() }
+                .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
+                .navigationDestination(for: TeamRoute.self) { TeamMembersView(route: $0) }
+                .navigationDestination(for: IdentityRef.self) { MemberDetailView(member: $0) }
         }
     }
 }
 
 struct TeamRoute: Hashable { let project: Project; let team: Team }
-
-/// Shared by Settings and the 專案 tab.
-struct ProjectFilterSection: View {
-    @Environment(Session.self) private var session
-
-    var body: some View {
-        Section {
-            ForEach(session.projects) { project in
-                Toggle(project.name, isOn: Binding(
-                    get: { session.selectedProjectIds.isEmpty || session.selectedProjectIds.contains(project.id) },
-                    set: { on in
-                        var ids = session.selectedProjectIds.isEmpty ? Set(session.projects.map(\.id)) : session.selectedProjectIds
-                        if on { ids.insert(project.id) } else { ids.remove(project.id) }
-                        session.selectedProjectIds = ids.count == session.projects.count ? [] : ids
-                    }))
-            }
-        } header: { Text("顯示的專案") } footer: { Text("Pull Request 列表、看板與工作項目只顯示勾選的專案。") }
-    }
-}
 
 // MARK: Project detail
 

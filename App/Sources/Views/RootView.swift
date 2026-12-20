@@ -14,38 +14,59 @@ struct RootView: View {
     }
 }
 
+/// Regular width: one fixed sidebar whose sections expand in place, content on the right (never 3 navigation columns).
+/// Compact width (iPhone, iPad Slide Over, iPad 1/3 split): 5 tabs.
 struct MainTabs: View {
-    enum Tab: Hashable { case pullRequests, boards, workItems, code, projects, settings }
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(Session.self) private var session
-    @State private var tab: Tab = Self.initialTab
-
-    private static var initialTab: Tab {
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-tab"), i + 1 < args.count {
-            switch args[i + 1].lowercased() {
-            case "boards": return .boards
-            case "workitems": return .workItems
-            case "code": return .code
-            case "projects": return .projects
-            case "settings": return .settings
-            default: return .pullRequests
-            }
-        }
-        return .pullRequests
-    }
+    @State private var router = AppRouter()
 
     var body: some View {
-        TabView(selection: $tab) {
-            SwiftUI.Tab("Pull Requests", systemImage: "arrow.triangle.pull", value: Tab.pullRequests) { PullRequestsScreen() }
-            SwiftUI.Tab("看板", systemImage: "rectangle.split.3x1", value: Tab.boards) { BoardsScreen() }
-            SwiftUI.Tab("工作項目", systemImage: "checklist", value: Tab.workItems) { WorkItemsScreen() }
-            SwiftUI.Tab("程式碼", systemImage: "chevron.left.forwardslash.chevron.right", value: Tab.code) { CodeScreen() }
-            SwiftUI.Tab("專案", systemImage: "folder", value: Tab.projects) { ProjectsScreen() }
-            SwiftUI.Tab("設定", systemImage: "gearshape", value: Tab.settings) { SettingsScreen() }
+        Group {
+            if sizeClass == .regular { SidebarShell() } else { CompactTabs() }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .onChange(of: session.pendingPullRequest?.id) { _, newId in
-            if newId != nil { tab = .pullRequests }
+        .environment(router)
+        .sheet(isPresented: $router.showSettings) { SettingsScreen() }
+        .sheet(isPresented: $router.showProjects) { ProjectSwitcher() }
+        .onChange(of: sizeClass) { _, new in syncSelection(regular: new == .regular) }
+        // A just-created PR opens in the PR section (iPad: sidebar "全部", iPhone: PR tab); PullRequestsScreen pushes it.
+        .onChange(of: session.pendingPullRequest?.id) { _, id in
+            guard id != nil else { return }
+            if sizeClass == .regular { router.selection = .pr(.all); router.expanded.insert("pr") }
+            else { router.compactTab = .pullRequests }
         }
+    }
+
+    /// Carry the current place across a size-class change.
+    private func syncSelection(regular: Bool) {
+        if regular {
+            guard router.selection?.compactTab != router.compactTab else { return }
+            router.selection = switch router.compactTab {
+            case .inbox: .inbox
+            case .pullRequests: .pr(.reviewing)
+            case .work: .work(.board)
+            case .code: .repo("", .files)
+            case .search: .search
+            }
+        } else {
+            router.compactTab = router.selection?.compactTab ?? .inbox
+        }
+    }
+}
+
+struct CompactTabs: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        @Bindable var router = router
+        TabView(selection: $router.compactTab) {
+            SwiftUI.Tab("收件匣", systemImage: "tray.full", value: CompactTab.inbox) { InboxScreen() }
+            SwiftUI.Tab("PR", systemImage: "arrow.triangle.pull", value: CompactTab.pullRequests) { PullRequestsScreen() }
+            SwiftUI.Tab("工作", systemImage: "rectangle.split.3x1", value: CompactTab.work) { WorkScreen() }
+            SwiftUI.Tab("程式碼", systemImage: "chevron.left.forwardslash.chevron.right", value: CompactTab.code) { CodeScreen() }
+            SwiftUI.Tab("搜尋", systemImage: "magnifyingglass", value: CompactTab.search, role: .search) { SearchScreen() }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory { ProjectSwitcherPill() }
     }
 }

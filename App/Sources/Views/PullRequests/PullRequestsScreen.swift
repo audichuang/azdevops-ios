@@ -4,34 +4,34 @@ import AzDevOpsKit
 struct PullRequestsScreen: View {
     enum Scope: String, CaseIterable, Identifiable { case reviewing = "待我審", mine = "我建立的", all = "全部"; var id: String { rawValue } }
 
+    /// iPad: the sidebar picks the scope. iPhone: nil, and a segmented control in the screen does.
+    var fixedScope: Scope? = nil
     @Environment(Session.self) private var session
-    @State private var scope: Scope = PRLaunchConfig.current.openPRId != nil ? .all : .reviewing
+    @State private var pickedScope: Scope = PRLaunchConfig.current.openPRId != nil ? .all : .reviewing
     @State private var status: PullRequestStatusFilter = .active
     @State private var search = ""
     @State private var state: Loadable<[PullRequest]> = .loading
-    @State private var selection: PullRequest?
-    @State private var detailPath = NavigationPath()
+    @State private var path: [PullRequest] = []
+    @State private var openedLaunchPR = false
+
+    private var scope: Scope { fixedScope ?? pickedScope }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationStack(path: $path) {
             list
-                .navigationTitle("Pull Requests")
+                .navigationTitle(fixedScope?.rawValue ?? "Pull Requests")
+                .navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $search, prompt: "標題、repo、分支")
+                .toolbar { SettingsAvatarButton() }
                 .toolbar { toolbar }
-                .toolbar(removing: .sidebarToggle) // the sidebar-adaptable TabView already shows one
                 .safeAreaInset(edge: .top) {
-                    Picker("範圍", selection: $scope) { ForEach(Scope.allCases) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal).padding(.bottom, 6)
+                    if fixedScope == nil {
+                        Picker("範圍", selection: $pickedScope) { ForEach(Scope.allCases) { Text($0.rawValue).tag($0) } }
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal).padding(.bottom, 6)
+                    }
                 }
-        } detail: {
-            NavigationStack(path: $detailPath) {
-                if let selection { PullRequestDetailView(pullRequest: selection).id(selection.id) }
-                else { ContentUnavailableView("選一個 Pull Request", systemImage: "arrow.triangle.pull") }
-            }
-        }
-        .onChange(of: selection?.id) { _, _ in
-            detailPath = NavigationPath()
+                .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
         }
         .onAppear { consumePendingPullRequest() }
         .onChange(of: session.pendingPullRequest?.id) { _, _ in consumePendingPullRequest() }
@@ -42,10 +42,12 @@ struct PullRequestsScreen: View {
 
     private func consumePendingPullRequest() {
         guard let pr = session.pendingPullRequest else { return }
+        // On iPad the router has already switched the sidebar to "全部"; a screen fixed to another scope must not take it.
+        if let fixedScope, fixedScope != .all { return }
         session.pendingPullRequest = nil
         if status != .active && status != .all { status = .active }
-        if scope == .reviewing { scope = .all }
-        selection = pr
+        if fixedScope == nil { pickedScope = .all }
+        path = [pr]
     }
 
     @ViewBuilder private var list: some View {
@@ -54,10 +56,10 @@ struct PullRequestsScreen: View {
         case let .failed(error): ErrorBanner(error: error) { Task { await load() } }
         case let .loaded(prs):
             let shown = filtered(prs)
-            List(selection: $selection) {
+            List {
                 ForEach(groups(shown), id: \.0) { repo, items in
                     Section(repo) {
-                        ForEach(items) { pr in PullRequestRow(pr: pr, me: session.myIdentityId).tag(pr) }
+                        ForEach(items) { pr in NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) } }
                     }
                 }
             }
@@ -100,6 +102,7 @@ struct PullRequestsScreen: View {
         guard let client = session.client else { return }
         if state.value == nil { state = .loading }
         let me = session.myIdentityId
+        let scope = scope
         // nil = one org-wide request; only fan out when the user filtered projects.
         let projects: [String?] = session.selectedProjectIds.isEmpty ? [nil] : session.visibleProjects.map(\.name)
         do {
@@ -119,13 +122,13 @@ struct PullRequestsScreen: View {
             let unique = lists.filter { seen.insert("\($0.repository.id)/\($0.id)").inserted }
             let sorted = unique.sorted { $0.creationDate > $1.creationDate }
             state = .loaded(sorted)
-            if let current = selection, let refreshed = sorted.first(where: { $0.id == current.id }) {
-                selection = refreshed
-            }
+            path = path.map { current in sorted.first(where: { $0.id == current.id }) ?? current }
             // Screenshot/automation hook: -openPR <id>
             let args = ProcessInfo.processInfo.arguments
-            if selection == nil, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]) {
-                selection = sorted.first { $0.id == id }
+            if path.isEmpty, !openedLaunchPR, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]),
+               let pr = unique.first(where: { $0.id == id }) {
+                openedLaunchPR = true
+                path = [pr]
             }
         } catch {
             if !(error is CancellationError) { state = .failed(error) }

@@ -73,7 +73,6 @@ final class WorkItemsModel {
         launchHandled = true
         let args = ProcessInfo.processInfo.arguments
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
-        if let m = value("-wiMode"), let mode = Mode.allCases.first(where: { $0.rawValue == m || String(describing: $0) == m }) { self.mode = mode }
         if let s = value("-wiScope"), let sc = WorkItemScope(rawValue: s) { scope = sc }
         if let raw = value("-openWorkItem"), let id = Int(raw) {
             if let found = items.first(where: { $0.id == id }) { selected = found }
@@ -83,37 +82,43 @@ final class WorkItemsModel {
     }
 }
 
+/// Work item lists (items, saved queries, sprints). Lives inside the NavigationStack that WorkScreen provides:
+/// a tapped row pushes its detail in the same column.
 struct WorkItemsScreen: View {
+    let mode: WorkItemsModel.Mode
+    /// iPad sidebar leaves (指派給我、最近更新) fix the scope; nil shows the scope chips.
+    var fixedScope: WorkItemScope? = nil
     @Environment(Session.self) private var session
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model = WorkItemsModel()
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationTitle("工作項目")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar(removing: .sidebarToggle) // the sidebar-adaptable TabView already shows one
-                .toolbar { toolbar }
-                .safeAreaInset(edge: .top, spacing: 0) { header }
-        } detail: {
-            NavigationStack(path: $path) {
-                detailRoot
-                    .navigationDestination(for: WorkItemRef.self) { ref in
-                        WorkItemLoaderView(ref: ref, onOpenItem: { path.append($0) }, onChanged: { model.replace($0) })
-                    }
+        sidebar
+            .navigationTitle(fixedScope?.title ?? "工作項目")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { SettingsAvatarButton() }
+            .toolbar { toolbar }
+            .safeAreaInset(edge: .top, spacing: 0) { if mode == .items && fixedScope == nil { header } }
+            .navigationDestination(for: WorkItemRef.self) { ref in
+                WorkItemLoaderView(ref: ref, onChanged: { model.replace($0) })
             }
-        }
-        .sheet(isPresented: $model.showNew) {
+            .navigationDestination(item: $model.selected) { item in
+                WorkItemLoaderView(ref: WorkItemRef(item), initial: item, onChanged: { model.replace($0) }).id(item.id)
+            }
+            .navigationDestination(item: $model.selectedSprint) { sprint in
+                if let ctx = model.sprintContext {
+                    SprintDetailView(iteration: sprint, context: ctx).id(SprintDetailKey(teamId: ctx.team.id, sprintId: sprint.id))
+                }
+            }
+            .onChange(of: mode, initial: true) { _, new in model.mode = new }
+            .onChange(of: fixedScope, initial: true) { _, new in if let new { model.scope = new } }
+            .sheet(isPresented: $model.showNew) {
             NewWorkItemSheet(projects: session.visibleProjects) { created in
                 model.selected = created
                 Task { await reload() }
             }
         }
         .task(id: LoadKey(scope: model.scope, projects: session.visibleProjects.map(\.name), org: session.organization)) { await reload() }
-        .onChange(of: model.selected?.id) { _, _ in path = NavigationPath() }
-        .onChange(of: model.selectedSprint?.id) { _, _ in path = NavigationPath() }
-        .onChange(of: model.sprintContext?.team.id) { _, _ in path = NavigationPath() }
     }
 
     private struct LoadKey: Equatable { let scope: WorkItemScope; let projects: [String]; let org: String? }
@@ -127,9 +132,7 @@ struct WorkItemsScreen: View {
 
     private var header: some View {
         VStack(spacing: 8) {
-            Picker("模式", selection: $model.mode) { ForEach(WorkItemsModel.Mode.allCases) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented)
-            if model.mode == .items {
+            Group {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(WorkItemScope.allCases) { scope in
@@ -153,7 +156,7 @@ struct WorkItemsScreen: View {
         ToolbarItem(placement: .topBarTrailing) {
             Button("新增", systemImage: "plus") { model.showNew = true }
         }
-        if model.mode == .items {
+        if mode == .items {
             ToolbarItem(placement: .topBarTrailing) { filterMenu }
         }
     }
@@ -185,24 +188,10 @@ struct WorkItemsScreen: View {
     // MARK: Sidebar and detail
 
     @ViewBuilder private var sidebar: some View {
-        switch model.mode {
+        switch mode {
         case .items: itemsList
         case .queries: QueriesSidebar(model: model)
         case .sprints: SprintsSidebar(model: model)
-        }
-    }
-
-    @ViewBuilder private var detailRoot: some View {
-        switch model.mode {
-        case .sprints:
-            if let sprint = model.selectedSprint, let ctx = model.sprintContext {
-                SprintDetailView(iteration: sprint, context: ctx).id(SprintDetailKey(teamId: ctx.team.id, sprintId: sprint.id))
-            }
-            else { ContentUnavailableView("選一個衝刺", systemImage: "calendar.badge.clock") }
-        default:
-            if let item = model.selected {
-                WorkItemLoaderView(ref: WorkItemRef(item), initial: item, onOpenItem: { path.append($0) }, onChanged: { model.replace($0) }).id(item.id)
-            } else { ContentUnavailableView("選一個工作項目", systemImage: "checklist") }
         }
     }
 

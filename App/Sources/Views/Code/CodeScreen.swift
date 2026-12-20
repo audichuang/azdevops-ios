@@ -3,77 +3,29 @@ import AzDevOpsKit
 
 struct CodeScreen: View {
     @Environment(Session.self) private var session
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var repositories: Loadable<[CodeRepository]> = .loading
     @State private var refreshError: Error?
     @State private var search = ""
     @State private var browser: CodeBrowser?
     @State private var path: [CodeRoute] = []
-    @State private var visibility = NavigationSplitViewVisibility.all
     @State private var opened = false
 
-    private var wide: Bool { UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular }
+    /// Folders and files always push; on iPad the sidebar replaces the repository list (see RepoScreen).
+    private let wide = false
     private var projects: [Project] { session.visibleProjects }
     private var groups: [(Project, [CodeRepository])] {
         CodeRepository.groups(repositories.value ?? [], projects: projects, search: search)
     }
 
     var body: some View {
-        Group {
-            if wide {
-                NavigationSplitView(columnVisibility: $visibility) {
-                    list
-                        .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 320)
-                } content: {
-                    if let browser {
-                        FolderView(browser: browser, folder: browser.folder, wide: true, path: $path)
-                            .id(browser.repo.id)
-                            .navigationSplitViewColumnWidth(min: 250, ideal: 295, max: 345)
-                    } else {
-                        ContentUnavailableView("選擇存放庫", systemImage: "books.vertical")
-                    }
-                } detail: {
-                    NavigationStack(path: $path) {
-                        Group {
-                            if let browser, let item = browser.preview, let ref = browser.current {
-                                CodeFileView(browser: browser, ref: ref, item: item).id(item)
-                            } else {
-                                ContentUnavailableView("選擇檔案", systemImage: "doc.text")
-                            }
-                        }
-                        .navigationDestination(for: CodeRoute.self) { route in
-                            if let browser { destination(route, browser) }
-                        }
-                    }
-                }
-                .navigationSplitViewStyle(.balanced)
-            } else {
-                NavigationStack(path: $path) {
-                    list.navigationDestination(for: CodeRoute.self) { route in
-                        if let browser { destination(route, browser) }
-                    }
-                }
+        NavigationStack(path: $path) {
+            list.navigationDestination(for: CodeRoute.self) { route in
+                if let browser { destination(route, browser) }
             }
         }
         .task(id: session.organization) { await load() }
         .task(id: browser.map(ObjectIdentifier.init)) { await browser?.reload() }
         .onChange(of: projects, initial: true) { _, _ in reconcile() }
-        .onChange(of: wide) { _, nowWide in
-            guard let browser else { return }
-            if nowWide {
-                for route in path {
-                    if case let .folder(folder) = route { browser.folder = folder }
-                    if case let .file(item) = route { browser.preview = item }
-                }
-                path.removeAll { route in
-                    switch route { case .folder, .file: true; default: false }
-                }
-            } else {
-                var stack = CodeFolder.ancestors(of: browser.folder).map(CodeRoute.folder)
-                if let item = browser.preview { stack.append(.file(item)) }
-                path = stack + path
-            }
-        }
     }
 
     @ViewBuilder private func destination(_ route: CodeRoute, _ browser: CodeBrowser) -> some View {
@@ -112,6 +64,7 @@ struct CodeScreen: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("程式碼")
+        .toolbar { SettingsAvatarButton() }
         .searchable(text: $search, prompt: "存放庫或專案")
         .refreshable { await load() }
         .overlay {
@@ -146,9 +99,8 @@ struct CodeScreen: View {
         if let browser, !visible.contains(where: { $0.id == browser.repo.id }) {
             self.browser = nil
             path = []
-            visibility = .all
         }
-        guard browser == nil, let first = visible.first else { return }
+        guard browser == nil, !visible.isEmpty else { return }
         let args = ProcessInfo.processInfo.arguments
         func argument(_ key: String) -> String? {
             guard let index = args.firstIndex(of: key), index + 1 < args.count else { return nil }
@@ -159,18 +111,15 @@ struct CodeScreen: View {
             select(repo, openPath: argument("-openPath"), openBranch: argument("-openBranch"))
         } else if !opened, let branch = argument("-openBranch") {
             opened = true
-            select(first, openPath: argument("-openPath"), openBranch: branch)
-        } else if wide {
-            select(first, keepList: true)
+            select(visible[0], openPath: argument("-openPath"), openBranch: branch)
         }
     }
 
-    private func select(_ repo: CodeRepository, openPath: String? = nil, openBranch: String? = nil, keepList: Bool = false) {
+    private func select(_ repo: CodeRepository, openPath: String? = nil, openBranch: String? = nil) {
         guard let client = session.client else { return }
         let model = CodeBrowser(repo: repo, client: client, openPath: openPath, openBranch: openBranch)
         browser = model
-        path = wide ? [] : CodeFolder.ancestors(of: model.folder).map(CodeRoute.folder)
-        if wide && !keepList { visibility = .doubleColumn }
+        path = CodeFolder.ancestors(of: model.folder).map(CodeRoute.folder)
     }
 }
 

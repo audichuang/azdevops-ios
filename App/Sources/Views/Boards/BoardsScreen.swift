@@ -13,7 +13,7 @@ struct BoardsScreen: View {
     private var isRegular: Bool { sizeClass == .regular }
 
     var body: some View {
-        NavigationStack {
+        Group {
             Group {
                 switch model.boardState {
                 case .loading:
@@ -61,6 +61,7 @@ struct BoardsScreen: View {
                     if model.filter.isActive { activeFilterBar }
                 }
             }
+            .toolbar { SettingsAvatarButton() }
             .toolbar { boardToolbar }
             .overlay(alignment: .bottom) {
                 if let notice = model.demoNotice {

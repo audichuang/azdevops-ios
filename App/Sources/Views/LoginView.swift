@@ -91,24 +91,3 @@ struct OrganizationPicker: View {
         }
     }
 }
-
-struct SettingsScreen: View {
-    @Environment(Session.self) private var session
-
-    var body: some View {
-        @Bindable var session = session
-        NavigationStack {
-            Form {
-                Section("帳號") {
-                    LabeledContent("組織", value: session.organization ?? "")
-                    if let p = session.profile { LabeledContent("使用者", value: p.displayName) }
-                    NavigationLink("個人資料") { ProfileView() }
-                    if session.isDemo { Text("目前是示範資料，所有寫入都不會送出。").foregroundStyle(.secondary) }
-                }
-                ProjectFilterSection()
-                Section { Button("登出", role: .destructive) { session.signOut() } }
-            }
-            .navigationTitle("設定")
-        }
-    }
-}
