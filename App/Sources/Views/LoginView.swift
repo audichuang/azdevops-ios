@@ -19,8 +19,8 @@ struct LoginView: View {
                             .foregroundStyle(.tint)
                             .padding(16)
                             .glassEffect(.regular.tint(.accentColor.opacity(0.2)), in: .rect(cornerRadius: 22))
-                        Text("Azure DevOps").font(.largeTitle.bold())
-                        Text("用 Personal Access Token 登入。Token 只存在這台裝置的鑰匙圈。")
+                        Text("Bluedeck").font(.largeTitle.bold())
+                        Text("Azure DevOps 的 PR 審核與看板。用 Personal Access Token 登入，Token 只存在這台裝置的鑰匙圈。")
                             .foregroundStyle(.secondary)
                     }
 
