@@ -6,6 +6,7 @@ import AzDevOpsKit
 struct WorkScreen: View {
     var fixed: WorkMode? = nil
     @State private var picked: WorkMode = .board
+    @Environment(AppRouter.self) private var router
 
     private var current: WorkMode { fixed ?? picked }
     private static let pickerModes: [(WorkMode, String)] = [(.board, "看板"), (.assigned, "清單"), (.queries, "查詢"), (.sprints, "Sprint")]
@@ -14,6 +15,11 @@ struct WorkScreen: View {
         NavigationStack {
             content
                 .id(current)
+                .task {
+                    // Launch hooks (-tab workitems / -openQuery / -openSprint) pick the iPhone segment.
+                    guard fixed == nil, case let .work(mode)? = router.selection else { return }
+                    picked = mode == .recent ? .assigned : mode
+                }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if fixed == nil {
                         Picker("檢視", selection: $picked) { ForEach(Self.pickerModes, id: \.0) { Text($0.1).tag($0.0) } }

@@ -59,7 +59,14 @@ struct PullRequestsScreen: View {
             List {
                 ForEach(groups(shown), id: \.0) { repo, items in
                     Section(repo) {
-                        ForEach(items) { pr in NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) } }
+                        ForEach(items) { pr in
+                            NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) }
+                                .contextMenu {
+                                    Button("複製來源分支名", systemImage: "doc.on.doc") { UIPasteboard.general.string = pr.sourceBranch }
+                                    Button("複製編號", systemImage: "number") { UIPasteboard.general.string = "!\(pr.id)" }
+                                }
+                                .hoverEffect(.highlight)
+                        }
                     }
                 }
             }
@@ -142,12 +149,12 @@ struct PullRequestRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Avatar(identity: pr.createdBy, size: 34)
-            VStack(alignment: .leading, spacing: 6) {
+            Avatar(identity: pr.createdBy, size: Theme.Size.avatarRow)
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(pr.title).font(.headline).lineLimit(2)
+                    Text(pr.title).font(Theme.Font.rowTitle).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(pr.creationDate.relative).font(.caption).foregroundStyle(.secondary)
+                    Text(pr.creationDate.relative).font(Theme.Font.rowCaption).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 4) {
                     Text("!\(pr.id)").monospacedDigit()
@@ -156,24 +163,25 @@ struct PullRequestRow: View {
                     Image(systemName: "arrow.right").font(.caption2)
                     Text(pr.targetBranch).lineLimit(1)
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(Theme.Font.rowMeta).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     if pr.isDraft == true { Pill(text: "草稿", systemImage: "pencil", tone: .neutral) }
                     if pr.mergeStatus == "conflicts" { Pill(text: "衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning) }
                     if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tone: .purple) }
-                    if pr.status == "completed" { Pill(text: "已完成", systemImage: "checkmark", tone: .success) }
+                    if pr.status == "completed" { Pill(text: "已完成", systemImage: "checkmark", tone: .purple) }
                     if pr.status == "abandoned" { Pill(text: "已放棄", systemImage: "xmark", tone: .neutral) }
                     Spacer()
                     reviewers
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+        .frame(minHeight: Theme.Size.rowMinHeight)
         .accessibilityElement(children: .combine)
     }
 
     private var reviewers: some View {
         let rs = (pr.reviewers ?? []).filter { $0.isContainer != true }.prefix(4)
-        return HStack(spacing: -6) { ForEach(Array(rs)) { ReviewerAvatar(reviewer: $0, size: 22) } }
+        return HStack(spacing: -6) { ForEach(Array(rs)) { ReviewerAvatar(reviewer: $0, size: Theme.Size.avatarStack) } }
     }
 }
