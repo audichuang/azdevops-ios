@@ -80,7 +80,7 @@ struct QueriesSidebar: View {
     }
 
     /// Queries below a folder, with the sub-folder path as a caption.
-    static func leaves(of folder: SavedQuery, prefix: String = "") -> [(query: SavedQuery, folder: String)] {
+    nonisolated static func leaves(of folder: SavedQuery, prefix: String = "") -> [(query: SavedQuery, folder: String)] {
         (folder.children ?? []).flatMap { child -> [(SavedQuery, String)] in
             child.isFolderNode ? leaves(of: child, prefix: prefix.isEmpty ? child.name : prefix + " / " + child.name) : [(child, prefix)]
         }

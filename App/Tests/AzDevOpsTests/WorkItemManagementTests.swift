@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+@testable import AzDevOps
+@testable import AzDevOpsKit
+
+private func item(_ id: Int, type: String = "User Story", state: String = "Active", assignee: String? = nil, tags: String = "", iteration: String = "P\\Sprint 1",
+                  points: Double? = nil, rev: Int = 4, title: String? = nil, effortField: String = "Microsoft.VSTS.Scheduling.StoryPoints") -> WorkItem {
+    var fields: [String: JSONValue] = [
+        "System.Title": .string(title ?? "Item \(id)"), "System.WorkItemType": .string(type), "System.State": .string(state),
+        "System.Tags": .string(tags), "System.IterationPath": .string(iteration), "System.AreaPath": .string("P"), "System.TeamProject": .string("P"),
+    ]
+    if let assignee { fields["System.AssignedTo"] = .object(["id": .string(assignee), "displayName": .string(assignee), "uniqueName": .string(assignee + "@x.com")]) }
+    if let points { fields[effortField] = .number(points) }
+    return WorkItem(id: id, rev: rev, fields: fields)
+}
+
+private let storyTypes = WorkItemStyle(list: [
+    WorkItemTypeInfo(name: "User Story", states: ["New": "Proposed", "Active": "InProgress", "Resolved": "Resolved", "Closed": "Completed", "Removed": "Removed"]),
+])
+
+private extension WorkItemTypeInfo {
+    init(name: String, states: [String: String]) {
+        let json = #"{"name": "\#(name)", "states": [\#(states.map { #"{"name": "\#($0.key)", "category": "\#($0.value)"}"# }.joined(separator: ","))]}"#
+        self = try! JSONDecoder().decode(WorkItemTypeInfo.self, from: Data(json.utf8))
+    }
+}
+
+@Suite struct WorkItemEditingTests {
+    @Test func unchangedDraftSendsNothing() {
+        let wi = item(1, assignee: "ann", tags: "a; b", points: 3)
+        #expect(WorkItemDraft(item: wi).patchOps(from: wi).isEmpty)
+    }
+
+    @Test func onlyChangedFieldsAreSentAndRevIsTestedFirst() throws {
+        let wi = item(1, assignee: "ann", tags: "a; b", points: 3)
+        var draft = WorkItemDraft(item: wi)
+        draft.title = "  New title "
+        draft.tags = ["a", "c"]
+        draft.priority = 2
+        let ops = draft.patchOps(from: wi)
+        #expect(ops.map(\.path) == ["/rev", "/fields/System.Title", "/fields/Microsoft.VSTS.Common.Priority", "/fields/System.Tags"])
+        #expect(ops[0].op == "test" && ops[0].value == .number(4))
+        #expect(ops[1].value == .string("New title") && ops[3].value == .string("a; c"))
+        #expect(!ops.contains { $0.path.contains("multilineFieldsFormat") || $0.path.contains("Description") })
+    }
+
+    @Test func unassigningWritesEmptyAndReassigningUsesUniqueName() {
+        let wi = item(1, assignee: "ann")
+        var draft = WorkItemDraft(item: wi)
+        draft.assignee = nil
+        #expect(draft.patchOps(from: wi).last?.value == .string(""))
+        draft.assignee = IdentityRef(id: "bob", displayName: "Bob", uniqueName: "bob@x.com")
+        #expect(draft.patchOps(from: wi).last?.value == .string("bob@x.com"))
+    }
+
+    @Test func effortGoesToTheFieldTheItemAlreadyHas() {
+        let scrum = item(2, points: 5, effortField: "Microsoft.VSTS.Scheduling.Effort")
+        var draft = WorkItemDraft(item: scrum)
+        draft.effort = 8
+        #expect(draft.patchOps(from: scrum).last?.path == "/fields/Microsoft.VSTS.Scheduling.Effort")
+    }
+
+    @Test func tagsAreTrimmedDeduplicatedAndSemicolonFree() {
+        #expect(WorkItemDraft.adding(tag: "  ios ", to: ["a"]) == ["a", "ios"])
+        #expect(WorkItemDraft.adding(tag: "IOS", to: ["ios"]) == ["ios"])
+        #expect(WorkItemDraft.adding(tag: "a;b", to: []) == ["a b"])
+        #expect(WorkItemDraft.adding(tag: "   ", to: ["x"]) == ["x"])
+    }
+
+    @Test func creatableTypesHideTestArtifacts() {
+        var meta = ProjectMetadata()
+        meta.types = ["Bug", "Test Plan", "User Story", "Shared Steps"].map { WorkItemTypeInfo(name: $0, states: [:]) }
+        #expect(meta.creatableTypes.map(\.name) == ["Bug", "User Story"])
+        #expect(meta.defaultType == "User Story")
+    }
+}
+
+@Suite struct WorkItemListTests {
+    let items = [item(1, type: "Bug", assignee: "ann"), item(2, state: "New"), item(3, type: "Bug", state: "New", assignee: "bob", title: "Crash on launch")]
+
+    @Test func filtersCombineAndSearchMatchesTitleAndId() {
+        var f = WorkItemListFilter()
+        f.type = "Bug"
+        #expect(f.apply(items).map(\.id) == [1, 3])
+        f.state = "New"
+        #expect(f.apply(items).map(\.id) == [3])
+        f = WorkItemListFilter(assignee: WorkItemListFilter.unassigned)
+        #expect(f.apply(items).map(\.id) == [2])
+        f = WorkItemListFilter(search: "crash")
+        #expect(f.apply(items).map(\.id) == [3])
+        f = WorkItemListFilter(search: "#2")
+        #expect(f.apply(items).map(\.id) == [2])
+        #expect(WorkItemListFilter(type: "Bug").isActive && !WorkItemListFilter(search: "x").isActive)
+    }
+
+    @Test func optionsAreUniqueAndSorted() {
+        #expect(WorkItemListFilter.options(items) { $0.type } == ["Bug", "User Story"])
+        #expect(WorkItemListFilter.options(items) { $0.assignedTo?.displayName } == ["ann", "bob"])
+    }
+
+    @Test func queryFoldersFlattenWithPathCaption() throws {
+        let json = #"{"id":"r","name":"Shared","isFolder":true,"children":[{"id":"q1","name":"A","isFolder":false,"queryType":"flat"},{"id":"f","name":"Sub","isFolder":true,"children":[{"id":"q2","name":"B","isFolder":false,"queryType":"tree"}]}]}"#
+        let root = try JSONDecoder().decode(SavedQuery.self, from: Data(json.utf8))
+        let leaves = QueriesSidebar.leaves(of: root)
+        #expect(leaves.map(\.query.name) == ["A", "B"] && leaves.map(\.folder) == ["", "Sub"])
+    }
+}
+
+@Suite struct SprintAndHistoryTests {
+    @Test func progressCountsCompletedAndSkipsRemoved() {
+        let items = [
+            item(1, state: "Closed", points: 5), item(2, state: "Active", points: 3), item(3, state: "New", points: 2),
+            item(4, state: "Removed", points: 8), item(5, state: "Closed"),
+        ]
+        let s = SprintSummary(items: items, style: storyTypes)
+        #expect(s.total == 4 && s.done == 2)
+        #expect(s.totalPoints == 10 && s.donePoints == 5)
+        #expect(abs(s.fraction - 0.5) < 0.001 && abs(s.pointsFraction - 0.5) < 0.001)
+        #expect(s.groups.map(\.state) == ["New", "Active", "Closed", "Removed"], "ordered by state category")
+    }
+
+    @Test func emptySprintHasZeroProgress() {
+        let s = SprintSummary(items: [], style: storyTypes)
+        #expect(s.total == 0 && s.fraction == 0 && s.pointsFraction == 0 && s.groups.isEmpty)
+    }
+
+    @Test func historyLinesShowChangesAndHideNoise() throws {
+        let json = #"""
+        {"id": 3, "rev": 3, "fields": {"System.State": {"oldValue": "New", "newValue": "Active"}, "System.Rev": {"newValue": 3},
+         "System.AssignedTo": {"newValue": {"displayName": "Ann", "id": "a"}}, "System.Tags": {"oldValue": "x", "newValue": ""},
+         "WEF_ABC_Kanban.Column": {"newValue": "Active"}}, "relations": {"added": [{"rel": "System.LinkTypes.Related", "url": "https://x/1"}]}}
+        """#
+        let update = try AzureJSON.decoder.decode(WorkItemUpdate.self, from: Data(json.utf8))
+        let lines = HistoryFormat.lines(for: update)
+        #expect(lines.contains("狀態：New → Active") && lines.contains("負責人：Ann") && lines.contains("標籤：x → （清空）") && lines.contains("新增連結"))
+        #expect(lines.count == 4)
+    }
+}
+
+@MainActor @Suite struct BoardManagementTests {
+    func model() throws -> BoardsModel {
+        let boardJSON = #"""
+        {"id": "b", "name": "Stories", "columns": [
+          {"id": "c1", "name": "New", "stateMappings": {"User Story": "New", "Bug": "New"}},
+          {"id": "c2", "name": "Doing", "stateMappings": {"User Story": "Active"}}],
+         "fields": {"columnField": {"referenceName": "WEF_X_Kanban.Column"}}}
+        """#
+        let board = try JSONDecoder().decode(Board.self, from: Data(boardJSON.utf8))
+        let backlog = try JSONDecoder().decode(BacklogLevel.self, from: Data(#"{"id": "r", "name": "Stories", "workItemTypes": [{"name": "User Story"}, {"name": "Bug"}, {"name": "Epic"}]}"#.utf8))
+        let m = BoardsModel(defaults: UserDefaults(suiteName: "board-mgmt-\(UUID())")!)
+        m.selectedBacklog = backlog
+        m.boardState = .loaded(BoardContent(board: board, items: [
+            item(1, assignee: "ann", tags: "ios; ui", iteration: "P\\Sprint 1"), item(2, type: "Bug", tags: "crash", iteration: "P\\Sprint 2"),
+            item(3, assignee: "bob", tags: "ios", title: "Alpha"),
+        ], backlog: backlog))
+        return m
+    }
+
+    @Test func filterNarrowsBoardInPlaceAndComposesWithKeyword() throws {
+        let m = try model()
+        #expect(m.filteredItems(search: "").count == 3)
+        m.filter.tag = "ios"
+        #expect(m.filteredItems(search: "").map(\.id) == [1, 3])
+        m.filter.assignee = "bob"
+        #expect(m.filteredItems(search: "").map(\.id) == [3])
+        m.filter = BoardFilter(iterationPath: "P\\Sprint 2")
+        #expect(m.filteredItems(search: "").map(\.id) == [2])
+        m.filter = BoardFilter(type: "Bug", tag: "ios")
+        #expect(m.filteredItems(search: "").isEmpty)
+        m.filter = BoardFilter(assignee: BoardFilter.unassigned)
+        #expect(m.filteredItems(search: "").map(\.id) == [2])
+        m.filter = BoardFilter(tag: "ios")
+        #expect(m.filteredItems(search: "alpha").map(\.id) == [3])
+        #expect(m.filter.activeCount == 1)
+    }
+
+    @Test func quickCreateTypesFollowBacklogAndColumnMapping() throws {
+        let m = try model()
+        let columns = try #require(m.content?.board.columns)
+        #expect(m.creatableTypes(in: columns[0]) == ["User Story", "Bug"], "Epic is in the backlog but the column has no state for it")
+        #expect(m.creatableTypes(in: columns[1]) == ["User Story"])
+    }
+
+    @Test func quickCreateSendsStateFromColumnMappingAndColumnField() async throws {
+        final class Capture: Transport, @unchecked Sendable {
+            nonisolated(unsafe) var bodies: [[[String: Any]]] = []
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let path = request.url!.path()
+                var json = "{}"
+                if request.httpMethod == "POST", path.contains("/workitems/") {
+                    bodies.append((try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]) ?? [])
+                    json = #"{"id": 50, "rev": 1, "fields": {}}"#
+                } else if path.hasSuffix("/teamfieldvalues") { json = #"{"defaultValue": "P\\Team", "values": []}"# }
+                else if path.hasSuffix("/wiql") { json = #"{"workItems": []}"# }
+                else if path.contains("/work/boards/") { json = #"{"id": "b", "name": "Stories", "columns": [], "fields": {"columnField": {"referenceName": "WEF_X_Kanban.Column"}}}"# }
+                else if path.hasSuffix("/workitemsbatch") { json = #"{"value": []}"# }
+                return (Data(json.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let capture = Capture()
+        let client = AzureClient(organization: "org", token: "t", transport: capture)
+        let m = try model()
+        m.selectedProject = try JSONDecoder().decode(Project.self, from: Data(#"{"id": "p", "name": "P"}"#.utf8))
+        m.selectedTeam = try JSONDecoder().decode(Team.self, from: Data(#"{"id": "t", "name": "T"}"#.utf8))
+        let doing = try #require(m.content?.board.columns.last)
+        try await m.quickCreate(title: " New card ", type: "User Story", column: doing, client: client)
+        let ops = try #require(capture.bodies.first)
+        func value(_ path: String) -> String? { ops.first { $0["path"] as? String == path }?["value"] as? String }
+        #expect(value("/fields/System.Title") == "New card" && value("/fields/System.State") == "Active")
+        #expect(value("/fields/WEF_X_Kanban.Column") == "Doing" && value("/fields/System.AreaPath") == "P\\Team")
+    }
+}
