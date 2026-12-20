@@ -67,6 +67,24 @@ struct CompactTabs: View {
             SwiftUI.Tab("搜尋", systemImage: "magnifyingglass", value: CompactTab.search, role: .search) { SearchScreen() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: !router.isReadingDiff) { ProjectSwitcherPill() }
+        .modifier(ConditionalBottomAccessory(isEnabled: !router.isReadingDiff))
+    }
+}
+
+private struct ConditionalBottomAccessory: ViewModifier {
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isEnabled) {
+                ProjectSwitcherPill()
+            }
+        } else if isEnabled {
+            content.tabViewBottomAccessory {
+                ProjectSwitcherPill()
+            }
+        } else {
+            content
+        }
     }
 }
