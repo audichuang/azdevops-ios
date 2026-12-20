@@ -47,7 +47,11 @@ final class WorkItemsModel {
         }
     }
 
+    /// Bumped on every edit, including items outside the assigned list, so saved-query results can re-run.
+    var editVersion = 0
+
     func replace(_ updated: WorkItem) {
+        editVersion += 1
         guard case var .loaded(items) = state, let i = items.firstIndex(where: { $0.id == updated.id }) else { return }
         items[i] = updated
         state = .loaded(items)

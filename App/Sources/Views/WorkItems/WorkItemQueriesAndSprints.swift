@@ -46,6 +46,7 @@ struct QueriesSidebar: View {
         }
         .task(id: session.projects.count) { if project == nil { project = session.visibleProjects.first } }
         .task(id: project?.id) { await loadRoots() }
+        .onChange(of: model.editVersion) { _, _ in if let active { Task { await run(active, quiet: true) } } }
     }
 
     private var queryList: some View {
@@ -102,6 +103,7 @@ struct QueriesSidebar: View {
             }
         }
         .listStyle(.plain)
+        .refreshable { await run(query, quiet: true) }
         .navigationTitle(query.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("查詢", systemImage: "chevron.backward") { active = nil } } }
@@ -118,17 +120,18 @@ struct QueriesSidebar: View {
         }
     }
 
-    private func run(_ query: SavedQuery) async {
+    /// quiet: keep the current rows (and scroll position) while re-running, for pull-to-refresh and after an edit.
+    private func run(_ query: SavedQuery, quiet: Bool = false) async {
         guard let client = session.client, let project else { return }
         active = query
-        result = .loading
+        if !quiet { result = .loading }
         do {
             let r = try await client.runQuery(project: project.name, id: query.id)
             let items = try await client.workItems(ids: r.ids, fields: WorkItem.listFields)
             model.styles.merge(await StyleCache.styles(client, projects: Set(items.map(\.project)).filter { !$0.isEmpty })) { $1 }
             result = .loaded((items, r.isHierarchical))
         } catch {
-            if !(error is CancellationError) { result = .failed(error) }
+            if !(error is CancellationError), !(quiet && result.value != nil) { result = .failed(error) }
         }
     }
 }
