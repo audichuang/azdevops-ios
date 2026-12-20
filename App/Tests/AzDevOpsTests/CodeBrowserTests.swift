@@ -166,4 +166,30 @@ struct CodeBrowserTests {
         #expect(smallResult == .text(original: "old", modified: "new"))
         #expect(smallTransport.requests.filter { $0.accept == "application/octet-stream" }.count == 2)
     }
+
+    @Test func sidebarRepoDetailStateHandlesLoadingFailureFoundAndMissing() async throws {
+        let repos = try await demo.repositories()
+        let repo = try #require(repos.first)
+
+        guard case .loading = SidebarShell.repoDetailState(id: repo.id, repos: .loading) else {
+            Issue.record("Expected loading state")
+            return
+        }
+        guard case .failed = SidebarShell.repoDetailState(id: repo.id, repos: .failed(URLError(.notConnectedToInternet))) else {
+            Issue.record("Expected failed state")
+            return
+        }
+        guard case let .found(found) = SidebarShell.repoDetailState(id: repo.id, repos: .loaded(repos)), found.id == repo.id else {
+            Issue.record("Expected found state")
+            return
+        }
+        guard case .missing(empty: false) = SidebarShell.repoDetailState(id: "missing-id", repos: .loaded(repos)) else {
+            Issue.record("Expected missing(empty: false) state")
+            return
+        }
+        guard case .missing(empty: true) = SidebarShell.repoDetailState(id: "", repos: .loaded([])) else {
+            Issue.record("Expected missing(empty: true) state")
+            return
+        }
+    }
 }

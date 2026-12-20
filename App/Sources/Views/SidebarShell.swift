@@ -4,14 +4,31 @@ import AzDevOpsKit
 /// iPad (regular width): a single 2-column NavigationSplitView. The sidebar is a disclosure tree; each leaf fills the detail column,
 /// which owns its own NavigationStack so tapping a row pushes the item there with a back button.
 struct SidebarShell: View {
+    enum RepoDetailState {
+        case loading
+        case failed(Error)
+        case found(CodeRepository)
+        case missing(empty: Bool)
+    }
+
     @Environment(Session.self) private var session
     @Environment(AppRouter.self) private var router
-    @State private var repos: [CodeRepository] = []
+    @State private var repos: Loadable<[CodeRepository]> = .loading
+
+    static func repoDetailState(id: String, repos: Loadable<[CodeRepository]>) -> RepoDetailState {
+        switch repos {
+        case .loading: .loading
+        case let .failed(error): .failed(error)
+        case let .loaded(all):
+            if let repo = all.first(where: { $0.id == id }) { .found(repo) }
+            else { .missing(empty: all.isEmpty) }
+        }
+    }
 
     var body: some View {
         @Bindable var router = router
         NavigationSplitView {
-            SidebarView(repos: repos)
+            SidebarView(repos: repos) { Task { await loadRepos() } }
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
         } detail: {
             detail
@@ -34,8 +51,16 @@ struct SidebarShell: View {
         case let .pr(scope): PullRequestsScreen(fixedScope: scope)
         case let .work(mode): WorkScreen(fixed: mode)
         case let .repo(id, section):
-            if let repo = repos.first(where: { $0.id == id }) { RepoScreen(repo: repo, section: section) }
-            else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            switch Self.repoDetailState(id: id, repos: repos) {
+            case .loading:
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case let .failed(error):
+                ErrorBanner(error: error) { Task { await loadRepos() } }
+            case let .found(repo):
+                RepoScreen(repo: repo, section: section)
+            case let .missing(empty):
+                ContentUnavailableView(empty ? "沒有存放庫" : "找不到存放庫", systemImage: "books.vertical")
+            }
         case let .project(id):
             if let project = session.projects.first(where: { $0.id == id }) { ProjectScreen(project: project) }
             else { ContentUnavailableView("選一個專案", systemImage: "square.stack.3d.up") }
@@ -45,13 +70,22 @@ struct SidebarShell: View {
     }
 
     private func loadRepos() async {
-        guard let client = session.client, let all = try? await client.repositories() else { return }
-        repos = all
-        // Launch hooks (-tab code / -openRepo) name a repository before the list exists.
-        if case .repo(let id, let section) = router.selection, id.isEmpty {
-            let visible = CodeRepository.groups(all, projects: session.visibleProjects, search: "").flatMap(\.1)
-            let pick = router.pendingRepoName.flatMap { name in visible.first { $0.name == name } } ?? visible.first
-            if let pick { router.selection = .repo(pick.id, section); router.expanded.insert("repo-" + pick.id) }
+        guard let client = session.client else { return }
+        repos = .loading
+        do {
+            let all = try await client.repositories()
+            guard !Task.isCancelled else { return }
+            repos = .loaded(all)
+            // Launch hooks (-tab code / -openRepo) name a repository before the list exists.
+            if case .repo(let id, let section) = router.selection, id.isEmpty {
+                let visible = CodeRepository.groups(all, projects: session.visibleProjects, search: "").flatMap(\.1)
+                let pick = router.pendingRepoName.flatMap { name in visible.first { $0.name == name } } ?? visible.first
+                if let pick { router.selection = .repo(pick.id, section); router.expanded.insert("repo-" + pick.id) }
+            }
+        } catch {
+            if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
+                repos = .failed(error)
+            }
         }
     }
 
@@ -66,7 +100,8 @@ struct SidebarShell: View {
 }
 
 private struct SidebarView: View {
-    let repos: [CodeRepository]
+    let repos: Loadable<[CodeRepository]>
+    let onRetryRepos: () -> Void
     @Environment(Session.self) private var session
     @Environment(AppRouter.self) private var router
 
@@ -76,7 +111,7 @@ private struct SidebarView: View {
     }
 
     private var visibleRepos: [CodeRepository] {
-        CodeRepository.groups(repos, projects: session.visibleProjects, search: "").flatMap(\.1)
+        CodeRepository.groups(repos.value ?? [], projects: session.visibleProjects, search: "").flatMap(\.1)
     }
 
     var body: some View {
@@ -99,14 +134,21 @@ private struct SidebarView: View {
             } label: { Label("工作", systemImage: "rectangle.split.3x1") }
 
             DisclosureGroup(isExpanded: expanded("code")) {
-                if visibleRepos.isEmpty { Text("沒有存放庫").foregroundStyle(.secondary) }
-                ForEach(visibleRepos) { repo in
-                    DisclosureGroup(isExpanded: expanded("repo-" + repo.id)) {
-                        ForEach(RepoSection.allCases) { section in
-                            Label(section.rawValue, systemImage: section.symbol).tag(SidebarItem.repo(repo.id, section))
-                            inlineFileTree(for: .repo(repo.id, section))
-                        }
-                    } label: { Label(repo.name, systemImage: "books.vertical") }
+                switch repos {
+                case .loading:
+                    ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+                case let .failed(error):
+                    ErrorBanner(error: error, retry: onRetryRepos)
+                case .loaded:
+                    if visibleRepos.isEmpty { Text("沒有存放庫").foregroundStyle(.secondary) }
+                    ForEach(visibleRepos) { repo in
+                        DisclosureGroup(isExpanded: expanded("repo-" + repo.id)) {
+                            ForEach(RepoSection.allCases) { section in
+                                Label(section.rawValue, systemImage: section.symbol).tag(SidebarItem.repo(repo.id, section))
+                                inlineFileTree(for: .repo(repo.id, section))
+                            }
+                        } label: { Label(repo.name, systemImage: "books.vertical") }
+                    }
                 }
             } label: { Label("程式碼", systemImage: "chevron.left.forwardslash.chevron.right") }
 
