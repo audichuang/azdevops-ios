@@ -24,20 +24,12 @@ final class PullRequestDetailModel {
     private let viewedStore: ViewedFilesStore
     private var organizationKey: String = ""
     private var fileContentCache: [String: CachedFileContent] = [:]
-    private var loadGeneration = 0
+    private var detailGen = 0
+    private var changesGen = 0
 
     init(pr: PullRequest, defaults: UserDefaults = .standard) {
         self.pr = pr
         self.viewedStore = ViewedFilesStore(defaults: defaults)
-    }
-
-    private func beginLoad() -> Int {
-        loadGeneration += 1
-        return loadGeneration
-    }
-
-    private func isCurrent(_ generation: Int) -> Bool {
-        generation == loadGeneration && !Task.isCancelled
     }
 
     func diffIdentity(for change: ChangeEntry) -> String {
@@ -157,71 +149,93 @@ final class PullRequestDetailModel {
     }
 
     func load(_ client: AzureClient) async {
-        let gen = beginLoad()
+        detailGen += 1
+        let dGen = detailGen
+        changesGen += 1
+        let cGen = changesGen
         organizationKey = client.organization
         error = nil
+        defer {
+            if detailGen == dGen {
+                loading = false
+            }
+            if changesGen == cGen {
+                loadingChanges = false
+            }
+        }
+        let loadedPR: PullRequest
+        let loadedIterations: [Iteration]
+        let loadedThreads: [PRThread]
+        let loadedPolicies: [PolicyEvaluation]
         do {
             let current = pr
             async let fresh = client.pullRequest(project: current.repository.project?.id ?? current.projectName, id: current.id)
             async let pol = (try? client.policyEvaluations(current)) ?? []
             async let its = client.iterations(current)
             async let ths = client.threads(current)
-            let loadedPR = try await fresh
-            let loadedIterations = try await its
-            let loadedThreads = try await ths
-            let loadedPolicies = await pol
-            guard isCurrent(gen) else { return }
+            loadedPR = try await fresh
+            loadedIterations = try await its
+            loadedThreads = try await ths
+            loadedPolicies = await pol
+        } catch {
+            if !Task.isCancelled, detailGen == dGen, !(error is CancellationError) { self.error = error }
+            return
+        }
+        guard !Task.isCancelled, detailGen == dGen else { return }
 
-            let nextOptions = IterationComparison.options(for: loadedIterations)
-            let nextSelected: IterationComparison?
-            if let selected = selectedComparison, nextOptions.contains(selected) {
-                nextSelected = selected
-            } else {
-                nextSelected = nil
-            }
-            let nextActive = nextSelected ?? IterationComparison.defaultComparison(for: loadedIterations)
+        pr = loadedPR
+        iterations = loadedIterations
+        threads = loadedThreads
+        policies = loadedPolicies
+
+        guard changesGen == cGen else { return }
+
+        let nextOptions = IterationComparison.options(for: loadedIterations)
+        let nextSelected: IterationComparison?
+        if let selected = selectedComparison, nextOptions.contains(selected) {
+            nextSelected = selected
+        } else {
+            nextSelected = nil
+        }
+        let nextActive = nextSelected ?? IterationComparison.defaultComparison(for: loadedIterations)
+        do {
             let loadedChanges: [ChangeEntry]
             if let comp = nextActive {
                 loadedChanges = try await client.changes(loadedPR, iteration: comp.targetIterationId, base: comp.baseIterationId)
             } else {
                 loadedChanges = []
             }
-            guard isCurrent(gen) else { return }
+            guard !Task.isCancelled, changesGen == cGen else { return }
 
-            pr = loadedPR
-            iterations = loadedIterations
-            threads = loadedThreads
-            policies = loadedPolicies
             selectedComparison = nextSelected
             changes = loadedChanges
+            loadingChanges = false
             reloadViewedState()
         } catch {
-            if isCurrent(gen), !(error is CancellationError) { self.error = error }
-        }
-        if loadGeneration == gen {
-            loading = false
+            if !Task.isCancelled, changesGen == cGen, !(error is CancellationError) { self.error = error }
         }
     }
 
     func selectComparison(_ comparison: IterationComparison, client: AzureClient) async {
         guard comparison != activeComparison else { return }
-        let gen = beginLoad()
+        changesGen += 1
+        let cGen = changesGen
         organizationKey = client.organization
         loadingChanges = true
         defer {
-            if loadGeneration == gen {
+            if changesGen == cGen {
                 loadingChanges = false
             }
         }
         do {
             let fetchedChanges = try await client.changes(pr, iteration: comparison.targetIterationId, base: comparison.baseIterationId)
-            guard isCurrent(gen) else { return }
+            guard !Task.isCancelled, changesGen == cGen else { return }
             let defaultComp = IterationComparison.defaultComparison(for: iterations)
             selectedComparison = (comparison == defaultComp) ? nil : comparison
             changes = fetchedChanges
             reloadViewedState()
         } catch {
-            if isCurrent(gen), !(error is CancellationError) {
+            if !Task.isCancelled, changesGen == cGen, !(error is CancellationError) {
                 actionError = error.localizedDescription
             }
         }
@@ -267,7 +281,7 @@ final class PullRequestDetailModel {
         guard changes.contains(change) else {
             throw CancellationError()
         }
-        let gen = loadGeneration
+        let gen = changesGen
         let cacheKey = fileCacheKey(comparison: comp, change: change)
         if let cached = fileContentCache[cacheKey] {
             return cached
@@ -303,7 +317,7 @@ final class PullRequestDetailModel {
             let newText: String = if case let .text(s)? = n { s } else { "" }
             content = .text(original: oldText, modified: newText)
         }
-        guard isCurrent(gen), activeComparison == comp, changes.contains(change) else {
+        guard !Task.isCancelled, changesGen == gen, activeComparison == comp, changes.contains(change) else {
             throw CancellationError()
         }
         fileContentCache[cacheKey] = content

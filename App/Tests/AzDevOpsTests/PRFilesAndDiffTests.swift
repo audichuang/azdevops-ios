@@ -525,4 +525,255 @@ struct PRFilesAndDiffTests {
         #expect(webURL.absoluteString.contains("pullrequest/15"))
         #expect(webURL.absoluteString.contains("_a=files"))
     }
+
+    @Test func refreshDuringPendingComparisonSwitchClearsLoadingChangesInBothOrders() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        let prJSON = """
+        {
+          "pullRequestId": 20,
+          "status": "active",
+          "createdBy": {"id": "u1", "displayName": "Ann"},
+          "creationDate": "2026-01-01T00:00:00Z",
+          "title": "PR 20",
+          "sourceRefName": "refs/heads/feat",
+          "targetRefName": "refs/heads/main",
+          "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(prJSON.utf8))
+
+        final class OrderTransport: Transport, @unchecked Sendable {
+            let prJSON: String
+            var switchStarted = Gate()
+            var switchGate = Gate()
+            var refreshChangesStarted = Gate()
+            var refreshChangesGate = Gate()
+            nonisolated(unsafe) var holdRefreshChanges = false
+            init(prJSON: String) { self.prJSON = prJSON }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let compareTo = query.first { $0.name == "$compareTo" }?.value ?? "0"
+
+                if path.hasSuffix("/pullrequests/20") {
+                    return (Data(prJSON.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/iterations") {
+                    let json = #"{"value":[{"id":1,"sourceRefCommit":{"commitId":"src1"},"commonRefCommit":{"commitId":"base0"}},{"id":2,"sourceRefCommit":{"commitId":"src2"},"commonRefCommit":{"commitId":"base0"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/iterations/2/changes") {
+                    if compareTo == "1" {
+                        await switchStarted.open()
+                        await switchGate.wait()
+                        let json = #"{"changeEntries":[{"changeType":"edit","item":{"path":"/Sources/Inc.swift"}}]}"#
+                        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    if holdRefreshChanges {
+                        await refreshChangesStarted.open()
+                        await refreshChangesGate.wait()
+                    }
+                    let json = #"{"changeEntries":[{"changeType":"add","item":{"path":"/Sources/All.swift"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let comp1to2 = IterationComparison(targetIterationId: 2, baseIterationId: 1)
+
+        // Order 1: refresh completes BEFORE the pending comparison switch completes.
+        do {
+            let transport = OrderTransport(prJSON: prJSON)
+            let client = AzureClient(organization: "org", token: "t", transport: transport)
+            let suite = "PROrder1-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+
+            let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+            await model.load(client)
+            #expect(!model.loadingChanges)
+
+            let switchTask = Task { await model.selectComparison(comp1to2, client: client) }
+            await transport.switchStarted.wait()
+            #expect(model.loadingChanges)
+
+            await model.load(client)
+            #expect(!model.loadingChanges, "load applying changes must clear loadingChanges")
+            #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/All.swift"])
+
+            await transport.switchGate.open()
+            await switchTask.value
+            #expect(!model.loadingChanges)
+            #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/All.swift"])
+        }
+
+        // Order 2: pending comparison switch completes BEFORE refresh completes.
+        do {
+            let transport = OrderTransport(prJSON: prJSON)
+            let client = AzureClient(organization: "org", token: "t", transport: transport)
+            let suite = "PROrder2-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+
+            let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+            await model.load(client)
+
+            let switchTask = Task { await model.selectComparison(comp1to2, client: client) }
+            await transport.switchStarted.wait()
+            #expect(model.loadingChanges)
+
+            transport.holdRefreshChanges = true
+            let refreshTask = Task { await model.load(client) }
+            await transport.refreshChangesStarted.wait()
+
+            await transport.switchGate.open()
+            await switchTask.value
+
+            await transport.refreshChangesGate.open()
+            await refreshTask.value
+            #expect(!model.loadingChanges, "loadingChanges must be false after refresh finishes")
+            #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/All.swift"])
+        }
+    }
+
+    @Test func actionLoadStillAppliesPRStatusWhenComparisonSwitchHappensMeanwhile() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        let makePRJSON: @Sendable (String) -> String = { status in
+            """
+            {
+              "pullRequestId": 21,
+              "status": "\(status)",
+              "createdBy": {"id": "u1", "displayName": "Ann"},
+              "creationDate": "2026-01-01T00:00:00Z",
+              "title": "PR 21",
+              "sourceRefName": "refs/heads/feat",
+              "targetRefName": "refs/heads/main",
+              "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+            }
+            """
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(makePRJSON("active").utf8))
+
+        final class AbandonRaceTransport: Transport, @unchecked Sendable {
+            let makePRJSON: @Sendable (String) -> String
+            let prReloadStarted = Gate()
+            let prReloadGate = Gate()
+            nonisolated(unsafe) var abandoned = false
+            nonisolated(unsafe) var holdNextPRReload = false
+
+            init(makePRJSON: @escaping @Sendable (String) -> String) {
+                self.makePRJSON = makePRJSON
+            }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let compareTo = query.first { $0.name == "$compareTo" }?.value ?? "0"
+
+                if path.hasSuffix("/pullrequests/21") {
+                    if request.httpMethod == "PATCH" {
+                        abandoned = true
+                        return (Data(makePRJSON("abandoned").utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    if holdNextPRReload {
+                        holdNextPRReload = false
+                        await prReloadStarted.open()
+                        await prReloadGate.wait()
+                    }
+                    let json = makePRJSON(abandoned ? "abandoned" : "active")
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/iterations") {
+                    let json = #"{"value":[{"id":1,"sourceRefCommit":{"commitId":"src1"},"commonRefCommit":{"commitId":"base0"}},{"id":2,"sourceRefCommit":{"commitId":"src2"},"commonRefCommit":{"commitId":"base0"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/iterations/2/changes") {
+                    let file = compareTo == "1" ? "/Sources/Inc.swift" : "/Sources/All.swift"
+                    let json = #"{"changeEntries":[{"changeType":"edit","item":{"path":"\#(file)"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = AbandonRaceTransport(makePRJSON: makePRJSON)
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let suite = "PRAbandonRace-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+        #expect(model.pr.status == "active")
+
+        // Trigger abandon action whose post-action load pauses while fetching PR detail.
+        transport.holdNextPRReload = true
+        let abandonTask = Task {
+            await model.perform(client) {
+                var update = AzureClient.PullRequestUpdate()
+                update.status = "abandoned"
+                try await client.updatePullRequest(model.pr, update)
+            }
+        }
+        await transport.prReloadStarted.wait()
+
+        // Meanwhile, switch comparison.
+        let comp1to2 = IterationComparison(targetIterationId: 2, baseIterationId: 1)
+        await model.selectComparison(comp1to2, client: client)
+        #expect(model.activeComparison == comp1to2)
+        #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/Inc.swift"])
+
+        // Let the post-action load finish: PR status MUST update to abandoned while keeping the user's comparison switch.
+        await transport.prReloadGate.open()
+        await abandonTask.value
+        #expect(model.pr.status == "abandoned", "comparison switch must not discard PR detail updates from load")
+        #expect(model.activeComparison == comp1to2)
+        #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/Inc.swift"])
+        #expect(!model.loadingChanges)
+    }
 }
