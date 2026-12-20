@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "AzDevOpsKit", targets: ["AzDevOpsKit"])],
     targets: [
         .target(name: "AzDevOpsKit", resources: [.process("Fixtures")]),
-        .testTarget(name: "AzDevOpsKitTests", dependencies: ["AzDevOpsKit"]),
+        .testTarget(name: "AzDevOpsKitTests", dependencies: ["AzDevOpsKit"], resources: [.process("Fixtures")]),
     ]
 )

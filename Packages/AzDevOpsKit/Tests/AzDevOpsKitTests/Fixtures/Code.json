@@ -1,0 +1,189 @@
+{
+  "repository": {
+    "id": "03abecee-c267-4566-b57a-e7f95a3fd07c",
+    "name": "Mobile App",
+    "defaultBranch": "refs/heads/main",
+    "project": {
+      "name": "Mobile App",
+      "id": "32f46819-e73c-4a67-a69a-db5fbdf8e05a"
+    },
+    "size": 1407,
+    "webUrl": "https://dev.azure.com/example/Mobile%20App/_git/Mobile%20App"
+  },
+  "ref": {
+    "name": "refs/heads/feature/cleanup",
+    "objectId": "400f2f99ef037d23100a72690a3d2f2a77256f3a"
+  },
+  "stats": {
+    "commit": {
+      "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+      "comment": "Cleanup",
+      "author": {
+        "name": "Demo User",
+        "email": "user@example.com",
+        "date": "2026-12-19T22:53:37Z"
+      }
+    },
+    "name": "feature/cleanup",
+    "aheadCount": 1,
+    "behindCount": 2,
+    "isBaseVersion": false
+  },
+  "items": {
+    "count": 5,
+    "value": [
+      {
+        "objectId": "5fb4ca521e8990b7f698d2638e4fa22259360960",
+        "gitObjectType": "tree",
+        "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+        "path": "/",
+        "isFolder": true
+      },
+      {
+        "objectId": "9d226c2074c20abb27f2e489950ea0d716c7437f",
+        "gitObjectType": "blob",
+        "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+        "path": "/README.md"
+      },
+      {
+        "objectId": "112aab472eebd595ab0f7acc03c7102575ca39ac",
+        "gitObjectType": "tree",
+        "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+        "path": "/config",
+        "isFolder": true
+      },
+      {
+        "objectId": "eb555af0c1e8d9366f2d68935eac624b487cbff8",
+        "gitObjectType": "tree",
+        "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+        "path": "/docs",
+        "isFolder": true
+      },
+      {
+        "objectId": "cdf369b49958c45ce206ef4b2af43ec5fb48b95a",
+        "gitObjectType": "tree",
+        "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+        "path": "/src",
+        "isFolder": true
+      }
+    ]
+  },
+  "tree": {
+    "treeEntries": [
+      {
+        "objectId": "9d226c2074c20abb27f2e489950ea0d716c7437f",
+        "relativePath": "README.md",
+        "mode": "100644",
+        "gitObjectType": "blob",
+        "size": 160
+      },
+      {
+        "objectId": "112aab472eebd595ab0f7acc03c7102575ca39ac",
+        "relativePath": "config",
+        "mode": "40000",
+        "gitObjectType": "tree",
+        "size": 41
+      },
+      {
+        "objectId": "eb555af0c1e8d9366f2d68935eac624b487cbff8",
+        "relativePath": "docs",
+        "mode": "40000",
+        "gitObjectType": "tree",
+        "size": 76
+      },
+      {
+        "objectId": "cdf369b49958c45ce206ef4b2af43ec5fb48b95a",
+        "relativePath": "src",
+        "mode": "40000",
+        "gitObjectType": "tree",
+        "size": 155
+      }
+    ]
+  },
+  "commit": {
+    "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+    "parents": [
+      "8e901e368000e55df9907d1156013c0ae7e3c823"
+    ],
+    "comment": "Cleanup",
+    "author": {
+      "name": "Demo User",
+      "email": "user@example.com",
+      "date": "2026-12-19T22:53:37Z",
+      "imageUrl": "https://dev.azure.com/example/avatar"
+    }
+  },
+  "summary": {
+    "commitId": "becc29a03fe772c98649e2ff59541a27ffee3de7",
+    "comment": "Hotfix: bump retry count",
+    "author": {
+      "name": "Demo User",
+      "email": "user@example.com",
+      "date": "2026-12-19T22:54:22Z",
+      "imageUrl": "https://dev.azure.com/example/avatar"
+    }
+  },
+  "changes": {
+    "changeCounts": {
+      "Edit": 1,
+      "Delete": 1,
+      "Add": 1,
+      "Edit, Rename": 1,
+      "Delete, SourceRename": 1
+    },
+    "changes": [
+      {
+        "item": {
+          "objectId": "3800bc97e975fdcd7079749d3b927d3cc06aa74f",
+          "originalObjectId": "cdf369b49958c45ce206ef4b2af43ec5fb48b95a",
+          "gitObjectType": "tree",
+          "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+          "path": "/src",
+          "isFolder": true
+        },
+        "changeType": "edit"
+      },
+      {
+        "item": {
+          "objectId": "",
+          "originalObjectId": "446c1a89b01fcf99a8bd2c0064e614a439a148bc",
+          "gitObjectType": "blob",
+          "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+          "path": "/src/Legacy.swift"
+        },
+        "changeType": "delete"
+      },
+      {
+        "item": {
+          "objectId": "89f4d214dc220fddf7ddeafef61cada1916fa7ae",
+          "gitObjectType": "tree",
+          "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+          "path": "/src/Support",
+          "isFolder": true
+        },
+        "changeType": "add"
+      },
+      {
+        "item": {
+          "objectId": "3bcaa1c1f2def8d54823dc9cf17ee5033f568da2",
+          "originalObjectId": "1335651a04490a80c7804b9d3aa2429bc5b39347",
+          "gitObjectType": "blob",
+          "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+          "path": "/src/Support/StringHelpers.swift"
+        },
+        "sourceServerItem": "/src/Utils.swift",
+        "changeType": "edit, rename"
+      },
+      {
+        "item": {
+          "objectId": "",
+          "originalObjectId": "1335651a04490a80c7804b9d3aa2429bc5b39347",
+          "gitObjectType": "blob",
+          "commitId": "400f2f99ef037d23100a72690a3d2f2a77256f3a",
+          "path": "/src/Utils.swift"
+        },
+        "changeType": "delete, sourceRename"
+      }
+    ]
+  }
+}

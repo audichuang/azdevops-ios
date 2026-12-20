@@ -144,8 +144,9 @@ public struct GitCommit: Decodable, Sendable, Hashable, Identifiable {
     public let commitId: String
     public let comment: String?
     public let author: GitUserDate?
+    public let parents: [String]?
     public var id: String { commitId }
-    public struct GitUserDate: Decodable, Sendable, Hashable { public let name: String?; public let email: String?; public let date: Date? }
+    public struct GitUserDate: Decodable, Sendable, Hashable { public let name: String?; public let email: String?; public let date: Date?; public let imageUrl: String? }
 }
 
 public struct ChangeEntry: Decodable, Sendable, Hashable {
@@ -153,18 +154,18 @@ public struct ChangeEntry: Decodable, Sendable, Hashable {
     public let changeType: String
     public let item: Item
     public let originalPath: String?
-    public struct Item: Decodable, Sendable, Hashable { public let path: String?; public let objectId: String?; public let originalObjectId: String? }
+    public struct Item: Decodable, Sendable, Hashable { public let path: String?; public let objectId: String?; public let originalObjectId: String?; public var isFolder: Bool? }
 
     // A deleted file arrives with `"item": {"path": null}` and only originalPath set; fall back to it so the file is listed.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         changeTrackingId = try c.decodeIfPresent(Int.self, forKey: .changeTrackingId)
         changeType = try c.decode(String.self, forKey: .changeType)
-        originalPath = try c.decodeIfPresent(String.self, forKey: .originalPath)
+        originalPath = try c.decodeIfPresent(String.self, forKey: .originalPath) ?? c.decodeIfPresent(String.self, forKey: .sourceServerItem)
         let raw = try c.decode(Item.self, forKey: .item)
         item = raw.path == nil && originalPath != nil ? Item(path: originalPath, objectId: raw.objectId, originalObjectId: raw.originalObjectId) : raw
     }
-    enum CodingKeys: String, CodingKey { case changeTrackingId, changeType, item, originalPath }
+    enum CodingKeys: String, CodingKey { case changeTrackingId, changeType, item, originalPath, sourceServerItem }
 }
 
 public struct IterationChanges: Decodable, Sendable { public let changeEntries: [ChangeEntry] }
