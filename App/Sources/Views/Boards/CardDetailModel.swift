@@ -33,6 +33,8 @@ final class CardDetailModel {
     var loading = true
     var error: Error?
     var actionError: String?
+    var links: [(kind: LinkKind, item: WorkItem)] = []
+    var history: [WorkItemUpdate] = []
 
     init(item: WorkItem) {
         self.item = item
@@ -95,6 +97,15 @@ final class CardDetailModel {
             if !Task.isCancelled { self.error = error }
         }
         loading = false
+    }
+
+    /// Link rows and history are secondary; a failure leaves them empty instead of failing the card.
+    func loadExtras(_ client: AzureClient) async {
+        let current = item
+        async let linked = try? client.linkedItems(of: current)
+        async let updates = try? client.workItemUpdates(current.id)
+        links = await linked ?? []
+        history = await updates ?? []
     }
 
     func reloadComments(_ client: AzureClient, fallbackProject: String) async {

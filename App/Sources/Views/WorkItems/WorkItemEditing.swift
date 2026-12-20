@@ -1,0 +1,305 @@
+import SwiftUI
+import AzDevOpsKit
+
+// MARK: Field pickers
+
+struct AssigneeField: View {
+    @Binding var assignee: IdentityRef?
+    let members: [IdentityRef]
+
+    var body: some View {
+        NavigationLink {
+            AssigneeList(selection: $assignee, members: members)
+        } label: {
+            LabeledContent("負責人") {
+                if let assignee {
+                    HStack(spacing: 6) { Avatar(identity: assignee, size: 20); Text(assignee.displayName) }
+                } else {
+                    Text("未指派").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct AssigneeList: View {
+    @Binding var selection: IdentityRef?
+    let members: [IdentityRef]
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var shown: [IdentityRef] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return members }
+        return members.filter { $0.displayName.lowercased().contains(q) || ($0.uniqueName ?? "").lowercased().contains(q) }
+    }
+
+    var body: some View {
+        List {
+            Button { selection = nil; dismiss() } label: {
+                HStack { Text("未指派"); Spacer(); if selection == nil { Image(systemName: "checkmark") } }
+            }
+            ForEach(shown, id: \.id) { member in
+                Button { selection = member; dismiss() } label: {
+                    HStack(spacing: 10) {
+                        Avatar(identity: member, size: 30)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(member.displayName)
+                            if let email = member.uniqueName { Text(email).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        if selection?.id == member.id { Image(systemName: "checkmark") }
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+            if shown.isEmpty && !search.isEmpty { Text("找不到符合的成員").foregroundStyle(.secondary) }
+        }
+        .searchable(text: $search, prompt: "搜尋姓名或 Email")
+        .navigationTitle("負責人")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct PathPicker: View {
+    let title: String
+    @Binding var selection: String
+    let options: [String]
+    var emptyLabel: String? = nil
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            if let emptyLabel { Text(emptyLabel).tag("") }
+            if !selection.isEmpty, !options.contains(selection) { Text(selection).tag(selection) }
+            ForEach(options, id: \.self) { Text($0).tag($0) }
+        }
+        .pickerStyle(.menu)
+    }
+}
+
+struct TagEditor: View {
+    @Binding var tags: [String]
+    let suggestions: [String]
+    @State private var input = ""
+
+    private var matching: [String] {
+        let q = input.trimmingCharacters(in: .whitespaces).lowercased()
+        return suggestions.filter { s in
+            !tags.contains { $0.caseInsensitiveCompare(s) == .orderedSame } && (q.isEmpty || s.lowercased().contains(q))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !tags.isEmpty {
+                FlowRow(spacing: 6) {
+                    ForEach(tags, id: \.self) { tag in
+                        Button { tags.removeAll { $0 == tag } } label: {
+                            Label(tag, systemImage: "xmark.circle.fill").font(.caption.weight(.semibold))
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color.indigo.opacity(0.14), in: .capsule)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(.indigo)
+                        .accessibilityLabel("移除標籤 \(tag)")
+                    }
+                }
+            }
+            HStack {
+                TextField("新增標籤", text: $input).onSubmit(add).submitLabel(.done)
+                Button("加入", action: add).disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if !matching.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(matching.prefix(12), id: \.self) { tag in
+                            Button { tags = WorkItemDraft.adding(tag: tag, to: tags) } label: { Pill(text: tag, systemImage: "plus", tint: .secondary) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func add() { tags = WorkItemDraft.adding(tag: input, to: tags); input = "" }
+}
+
+struct PriorityPicker: View {
+    @Binding var priority: Int?
+    var body: some View {
+        Picker("優先順序", selection: $priority) {
+            Text("未設定").tag(Int?.none)
+            ForEach(1...4, id: \.self) { Text("P\($0)").tag(Int?.some($0)) }
+        }
+        .pickerStyle(.menu)
+    }
+}
+
+// MARK: Edit sheet
+
+struct WorkItemEditSheet: View {
+    let item: WorkItem
+    let project: String
+    let onSaved: (WorkItem) -> Void
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: WorkItemDraft
+    @State private var meta = ProjectMetadata()
+    @State private var loadingMeta = true
+    @State private var busy = false
+    @State private var error: String?
+
+    init(item: WorkItem, project: String, onSaved: @escaping (WorkItem) -> Void) {
+        self.item = item; self.project = project; self.onSaved = onSaved
+        _draft = State(initialValue: WorkItemDraft(item: item))
+    }
+
+    private var ops: [PatchOp] { draft.patchOps(from: item) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("標題") { TextField("標題", text: $draft.title, axis: .vertical) }
+                Section("欄位") {
+                    AssigneeField(assignee: $draft.assignee, members: meta.members)
+                    PathPicker(title: "區域", selection: $draft.area, options: meta.areas)
+                    PathPicker(title: "疊代", selection: $draft.iteration, options: meta.iterations)
+                    PriorityPicker(priority: $draft.priority)
+                    if item.effortField != nil {
+                        LabeledContent("點數") {
+                            TextField("0", value: $draft.effort, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+                Section("標籤") { TagEditor(tags: $draft.tags, suggestions: meta.tags) }
+                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+            }
+            .overlay { if loadingMeta && meta.members.isEmpty { ProgressView().controlSize(.small).frame(maxHeight: .infinity, alignment: .top).padding(.top, 4) } }
+            .navigationTitle("編輯 #\(item.id)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") { Task { await save() } }.disabled(busy || ops.isEmpty || draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .task { await loadMeta() }
+        }
+        .interactiveDismissDisabled(!ops.isEmpty)
+    }
+
+    private func loadMeta() async {
+        guard let client = session.client else { return }
+        meta = await ProjectMetadata.load(client, project: project)
+        loadingMeta = false
+    }
+
+    private func save() async {
+        guard let client = session.client else { return }
+        if session.isDemo { error = "示範資料不會送出變更。"; return }
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            let updated = try await client.updateWorkItem(item.id, ops)
+            onSaved(updated)
+            dismiss()
+        } catch let e as APIError where e.statusCode == 412 {
+            error = "此工作項目已被別人更新，請關閉後重新開啟再編輯，避免覆寫對方的修改。"
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: Create sheet
+
+struct NewWorkItemSheet: View {
+    let projects: [Project]
+    var initialProject: String? = nil
+    let onCreated: (WorkItem) -> Void
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var project = ""
+    @State private var meta = ProjectMetadata()
+    @State private var type = ""
+    @State private var title = ""
+    @State private var description = ""
+    @State private var assignee: IdentityRef?
+    @State private var area = ""
+    @State private var iteration = ""
+    @State private var priority: Int?
+    @State private var tags: [String] = []
+    @State private var busy = false
+    @State private var error: String?
+
+    private var canCreate: Bool { !busy && !project.isEmpty && !type.isEmpty && !title.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("專案", selection: $project) { ForEach(projects) { Text($0.name).tag($0.name) } }
+                    Picker("類型", selection: $type) { ForEach(meta.creatableTypes) { Text($0.name).tag($0.name) } }
+                    TextField("標題", text: $title, axis: .vertical)
+                }
+                Section("描述") {
+                    NavigationLink {
+                        MarkdownEditor(text: $description, placeholder: "用 Markdown 撰寫描述…").padding()
+                            .navigationTitle("描述").navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Text(description.isEmpty ? "新增描述" : description).lineLimit(2).foregroundStyle(description.isEmpty ? .secondary : .primary)
+                    }
+                }
+                Section("欄位") {
+                    AssigneeField(assignee: $assignee, members: meta.members)
+                    PathPicker(title: "區域", selection: $area, options: meta.areas, emptyLabel: "預設")
+                    PathPicker(title: "疊代", selection: $iteration, options: meta.iterations, emptyLabel: "預設")
+                    PriorityPicker(priority: $priority)
+                }
+                Section("標籤") { TagEditor(tags: $tags, suggestions: meta.tags) }
+                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+            }
+            .navigationTitle("新增工作項目")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("建立") { Task { await create() } }.disabled(!canCreate) }
+            }
+            .task {
+                if project.isEmpty { project = initialProject.flatMap { n in projects.first { $0.name == n }?.name } ?? projects.first?.name ?? "" }
+            }
+            .task(id: project) { await loadMeta() }
+        }
+        .interactiveDismissDisabled(!title.isEmpty || !description.isEmpty)
+    }
+
+    private func loadMeta() async {
+        guard let client = session.client, !project.isEmpty else { return }
+        let loaded = await ProjectMetadata.load(client, project: project)
+        meta = loaded
+        assignee = nil; area = ""; iteration = ""; tags = []
+        if !loaded.creatableTypes.contains(where: { $0.name == type }) { type = loaded.defaultType ?? "" }
+    }
+
+    private func create() async {
+        guard let client = session.client else { return }
+        if session.isDemo { error = "示範資料不會送出變更。"; return }
+        busy = true; error = nil
+        defer { busy = false }
+        let fields: [String: String] = [
+            "System.Title": title.trimmingCharacters(in: .whitespacesAndNewlines),
+            "System.AssignedTo": assignee.map { $0.uniqueName ?? $0.displayName } ?? "",
+            "System.AreaPath": area, "System.IterationPath": iteration,
+            "Microsoft.VSTS.Common.Priority": priority.map(String.init) ?? "",
+            "System.Tags": tags.joined(separator: "; "),
+        ]
+        do {
+            let item = try await client.createWorkItem(project: project, type: type, fields: fields, markdownDescription: description)
+            onCreated(item)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

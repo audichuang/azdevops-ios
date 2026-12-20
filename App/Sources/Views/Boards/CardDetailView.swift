@@ -11,11 +11,15 @@ struct CardDetailView: View {
     let onUpdated: (WorkItem, Bool) -> Void
     var isInspector: Bool = false
     var onClose: (() -> Void)? = nil
+    /// Makes parent/child/related rows tappable; nil shows them as plain rows.
+    var onOpenItem: ((Int) -> Void)? = nil
 
     @Environment(Session.self) private var session
     @State private var model: CardDetailModel
     @State private var editingField: EditingField?
     @State private var showCommentComposer = false
+    @State private var showEditor = false
+    @State private var showAllHistory = false
 
     struct ItemTaskKey: Hashable {
         let id: Int
@@ -38,8 +42,10 @@ struct CardDetailView: View {
         stateColorProvider: @escaping (String, String) -> Color,
         onUpdated: @escaping (WorkItem, Bool) -> Void,
         isInspector: Bool = false,
-        onClose: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil,
+        onOpenItem: ((Int) -> Void)? = nil
     ) {
+        self.onOpenItem = onOpenItem
         self.initialItem = item
         self.fallbackProject = fallbackProject
         self.typeInfo = typeInfo
@@ -66,7 +72,9 @@ struct CardDetailView: View {
                         .padding(.vertical, 32)
                 } else {
                     richTextSections
+                    linksSection
                     commentsSection
+                    historySection
                 }
             }
             .padding()
@@ -102,6 +110,13 @@ struct CardDetailView: View {
                 onUpdated(updated, false)
             }
         }
+        .sheet(isPresented: $showEditor) {
+            WorkItemEditSheet(item: model.item, project: model.projectName(fallback: fallbackProject)) { updated in
+                model.item = updated
+                onUpdated(updated, false)
+                Task { await reload() }
+            }
+        }
         .sheet(isPresented: $showCommentComposer) {
             WorkItemCommentComposer { markdown in
                 guard let client = session.client else { return }
@@ -121,6 +136,7 @@ struct CardDetailView: View {
     private func reload() async {
         guard let client = session.client else { return }
         await model.load(client, fallbackProject: fallbackProject, cachedTypeInfo: typeInfo)
+        await model.loadExtras(client)
     }
 
     // MARK: Header
@@ -167,6 +183,8 @@ struct CardDetailView: View {
                     Spacer()
                 }
                 stateMenu
+                Button { showEditor = true } label: { Label("編輯", systemImage: "pencil").font(.caption.weight(.semibold)) }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
                 if isInspector { Spacer() }
             }
 
@@ -385,6 +403,75 @@ struct CardDetailView: View {
             }
             .buttonStyle(.bordered)
             .padding(.top, 4)
+        }
+    }
+
+    // MARK: Links and history
+
+    @ViewBuilder
+    private var linksSection: some View {
+        if !model.links.isEmpty {
+            Card(title: "相關項目", trailing: "\(model.links.count) 項") {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.links.enumerated()), id: \.offset) { index, link in
+                        if index > 0 { Divider() }
+                        linkRow(link.kind, link.item)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func linkRow(_ kind: LinkKind, _ other: WorkItem) -> some View {
+        let style = WorkItemStyle()
+        let row = HStack(spacing: 10) {
+            Text(kind == .parent ? "上層" : (kind == .child ? "下層" : "相關")).font(.caption).foregroundStyle(.secondary).frame(width: 30, alignment: .leading)
+            RoundedRectangle(cornerRadius: 2).fill(style.typeColor(for: other.type)).frame(width: 4, height: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(other.title).font(.subheadline).lineLimit(2)
+                Text(verbatim: "#\(other.id) · \(other.type)").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Pill(text: other.state, tint: stateColorProvider(other.state, other.type))
+            if onOpenItem != nil { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
+        }
+        .padding(.vertical, 8)
+        .contentShape(.rect)
+        if let onOpenItem {
+            Button { onOpenItem(other.id) } label: { row }.buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        let entries = model.history.reversed().compactMap { update -> (WorkItemUpdate, [String])? in
+            let lines = HistoryFormat.lines(for: update)
+            return lines.isEmpty ? nil : (update, lines)
+        }
+        if !entries.isEmpty {
+            let shown = showAllHistory ? entries : Array(entries.prefix(5))
+            Card(title: "歷程", trailing: "\(entries.count) 則") {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(shown, id: \.0.id) { update, lines in
+                        HStack(alignment: .top, spacing: 8) {
+                            Avatar(identity: update.revisedBy, size: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(update.revisedBy?.displayName ?? "").font(.footnote.weight(.semibold))
+                                    if let date = update.revisedDate { Text(date.relative).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                ForEach(lines, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                    if entries.count > 5 {
+                        Button(showAllHistory ? "收合" : "顯示全部 \(entries.count) 則") { showAllHistory.toggle() }.font(.footnote)
+                    }
+                }
+            }
         }
     }
 

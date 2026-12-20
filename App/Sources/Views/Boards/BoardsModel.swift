@@ -292,47 +292,11 @@ final class BoardsModel {
 
     // MARK: Work item type styling
 
-    func typeInfo(for typeName: String) -> WorkItemTypeInfo? {
-        workItemTypes[typeName.lowercased()]
-    }
-
-    func typeColor(for typeName: String) -> Color {
-        if let hex = typeInfo(for: typeName)?.color, let color = Color(hex: hex) { return color }
-        switch typeName.lowercased() {
-        case "bug": return Color(red: 0.80, green: 0.16, blue: 0.24)
-        case "user story", "product backlog item": return Color(red: 0.0, green: 0.61, blue: 0.80)
-        case "feature": return .purple
-        case "epic": return .orange
-        case "task": return Color(red: 0.95, green: 0.72, blue: 0.07)
-        default: return .blue
-        }
-    }
-
-    func typeSymbol(for typeName: String) -> String {
-        switch typeName.lowercased() {
-        case "bug": "ladybug.fill"
-        case "user story", "product backlog item": "book.closed.fill"
-        case "feature": "trophy.fill"
-        case "epic": "crown.fill"
-        case "task": "checkmark.square.fill"
-        case "issue": "exclamationmark.circle.fill"
-        default: "square.fill"
-        }
-    }
-
-    func stateColor(for stateName: String, type typeName: String) -> Color {
-        if let hex = typeInfo(for: typeName)?.states?.first(where: { $0.name.caseInsensitiveCompare(stateName) == .orderedSame })?.color,
-           let color = Color(hex: hex) {
-            return color
-        }
-        switch stateName.lowercased() {
-        case "new", "to do", "proposed": return .secondary
-        case "active", "doing", "in progress", "committed": return .blue
-        case "resolved", "in review": return .orange
-        case "closed", "done", "completed": return .green
-        default: return .secondary
-        }
-    }
+    var style: WorkItemStyle { WorkItemStyle(types: workItemTypes) }
+    func typeInfo(for typeName: String) -> WorkItemTypeInfo? { style.typeInfo(for: typeName) }
+    func typeColor(for typeName: String) -> Color { style.typeColor(for: typeName) }
+    func typeSymbol(for typeName: String) -> String { style.typeSymbol(for: typeName) }
+    func stateColor(for stateName: String, type typeName: String) -> Color { style.stateColor(for: stateName, type: typeName) }
 
     // MARK: Optimistic moves & local updates
 
