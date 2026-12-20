@@ -19,7 +19,22 @@ final class PullRequestDetailModel {
     var loadingChanges = false
     var error: Error?
     var actionError: String?
+    var isPresentingReviewSheet = false
     var viewedPaths: Set<String> = []
+
+    var shouldPresentActionErrorAlert: Bool {
+        actionError != nil && !isPresentingReviewSheet
+    }
+
+    func beginReviewSheet() {
+        isPresentingReviewSheet = true
+        actionError = nil
+    }
+
+    func endReviewSheet() {
+        actionError = nil
+        isPresentingReviewSheet = false
+    }
 
     private let viewedStore: ViewedFilesStore
     private var organizationKey: String = ""

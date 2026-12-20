@@ -57,7 +57,7 @@ struct PullRequestDetailView: View {
             CommentComposer(target: target, pr: model.pr) { await reload() }
         }
         .sheet(isPresented: $showComplete) { CompletePullRequestSheet(model: model) }
-        .alert("操作失敗", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
+        .alert("操作失敗", isPresented: Binding(get: { model.shouldPresentActionErrorAlert }, set: { if !$0 { model.actionError = nil } })) {
             Button("好") {}
         } message: { Text(model.actionError ?? "") }
         .overlay(alignment: .bottom) {

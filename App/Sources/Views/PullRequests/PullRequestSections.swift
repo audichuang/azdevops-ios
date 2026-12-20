@@ -271,6 +271,8 @@ struct SubmitReviewSheet: View {
                 }
             }
         }
+        .onAppear { model.beginReviewSheet() }
+        .onDisappear { model.endReviewSheet() }
         .presentationDetents([.medium, .large])
     }
 

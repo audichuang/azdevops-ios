@@ -254,4 +254,34 @@ struct InboxModelTests {
             Issue.record("Expected .updated after successful reload")
         }
     }
+
+    @Test func reviewSheetSuppressesParentAlertAndClearsActionErrorOnDismiss() async throws {
+        struct FailingVoteTransport: Transport {
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                (Data(#"{"message":"Vote failed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let samplePR = try pr(id: 14, reviewers: "[\(reviewer("me", vote: 0))]")
+        let client = AzureClient(organization: "org", token: "t", transport: FailingVoteTransport())
+        let model = PullRequestDetailModel(pr: samplePR)
+
+        // 1. Vote failure inside SubmitReviewSheet shows inline actionError, not parent alert.
+        model.beginReviewSheet()
+        let sheetOK = await model.vote(.approved, reviewerId: "me", client: client) { _ in }
+        #expect(sheetOK == false)
+        #expect(model.actionError != nil)
+        #expect(model.shouldPresentActionErrorAlert == false)
+
+        // 2. Dismissing SubmitReviewSheet clears actionError so parent alert never appears afterwards.
+        model.endReviewSheet()
+        #expect(model.actionError == nil)
+        #expect(model.shouldPresentActionErrorAlert == false)
+
+        // 3. Vote failure outside the sheet (e.g. parent toolbar menu) DOES trigger parent alert.
+        let parentOK = await model.vote(.approved, reviewerId: "me", client: client) { _ in }
+        #expect(parentOK == false)
+        #expect(model.actionError != nil)
+        #expect(model.shouldPresentActionErrorAlert == true)
+    }
 }
