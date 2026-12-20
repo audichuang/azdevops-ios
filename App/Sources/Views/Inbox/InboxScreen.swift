@@ -87,8 +87,14 @@ private struct MyPRRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(status.pr.title).font(Theme.Font.rowTitle).lineLimit(2)
-            Text("!\(status.pr.id) · \(status.pr.repository.name) · \(status.pr.sourceBranch) → \(status.pr.targetBranch)")
-                .font(Theme.Font.rowMeta).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 4) {
+                Text("!\(status.pr.id) · \(status.pr.repository.name)").fixedSize()
+                Text("·").fixedSize()
+                Text(status.pr.sourceBranch).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "arrow.right").font(.caption2).fixedSize()
+                Text(status.pr.targetBranch).lineLimit(1).truncationMode(.middle)
+            }
+            .font(Theme.Font.rowMeta).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 if status.readyToComplete { Pill(text: "可以完成", systemImage: "checkmark.seal.fill", tone: .success) }
                 ForEach(status.reasons, id: \.self) { reason in

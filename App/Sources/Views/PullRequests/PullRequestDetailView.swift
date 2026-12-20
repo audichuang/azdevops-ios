@@ -2,7 +2,7 @@ import SwiftUI
 import AzDevOpsKit
 
 struct PullRequestDetailView: View {
-    enum Section: String, CaseIterable, Identifiable { case overview = "概覽", files = "檔案", commits = "Commits"; var id: String { rawValue } }
+    enum Section: String, CaseIterable, Identifiable { case overview = "概覽", files = "檔案", commits = "提交紀錄"; var id: String { rawValue } }
 
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -335,12 +335,49 @@ struct Card<Content: View>: View {
 
 struct BranchChip: View {
     let name: String
+    @State private var showFullName = false
+
     var body: some View {
-        Label(name, systemImage: "arrow.branch")
-            .font(.caption.monospaced())
-            .lineLimit(1)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+        Button {
+            showFullName = true
+        } label: {
+            Label(name, systemImage: "arrow.branch")
+                .font(.caption.monospaced())
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.fill.tertiary, in: .rect(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel("分支 \(name)")
+        .popover(isPresented: $showFullName) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("分支名稱")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(name)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    UIPasteboard.general.string = name
+                    showFullName = false
+                } label: {
+                    Label("複製分支名稱", systemImage: "doc.on.doc")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding()
+            .frame(minWidth: 220, maxWidth: 340, alignment: .leading)
+            .presentationCompactAdaptation(.popover)
+        }
+        .contextMenu {
+            Button("複製分支名稱", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = name
+            }
+        }
     }
 }
 

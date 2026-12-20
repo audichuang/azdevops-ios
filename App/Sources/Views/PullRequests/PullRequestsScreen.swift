@@ -151,26 +151,29 @@ struct PullRequestRow: View {
         HStack(alignment: .top, spacing: 12) {
             Avatar(identity: pr.createdBy, size: Theme.Size.avatarRow)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(pr.title).font(Theme.Font.rowTitle).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(pr.creationDate.relative).font(Theme.Font.rowCaption).foregroundStyle(.secondary)
-                }
+                Text(pr.title)
+                    .font(Theme.Font.rowTitle)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 4) {
-                    Text("!\(pr.id)").monospacedDigit()
-                    Text("·")
-                    Text(pr.sourceBranch).lineLimit(1)
-                    Image(systemName: "arrow.right").font(.caption2)
-                    Text(pr.targetBranch).lineLimit(1)
+                    Text("!\(pr.id)").monospacedDigit().fixedSize()
+                    Text("·").fixedSize()
+                    Text(pr.sourceBranch).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "arrow.right").font(.caption2).fixedSize()
+                    Text(pr.targetBranch).lineLimit(1).truncationMode(.middle)
                 }
                 .font(Theme.Font.rowMeta).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
+                    Text(pr.creationDate.relative)
+                        .font(Theme.Font.rowCaption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                     if pr.isDraft == true { Pill(text: "草稿", systemImage: "pencil", tone: .neutral) }
                     if pr.mergeStatus == "conflicts" { Pill(text: "衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning) }
                     if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tone: .purple) }
                     if pr.status == "completed" { Pill(text: "已完成", systemImage: "checkmark", tone: .purple) }
                     if pr.status == "abandoned" { Pill(text: "已放棄", systemImage: "xmark", tone: .neutral) }
-                    Spacer()
+                    Spacer(minLength: 4)
                     reviewers
                 }
             }
