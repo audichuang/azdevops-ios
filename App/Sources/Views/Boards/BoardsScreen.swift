@@ -8,6 +8,7 @@ struct BoardsScreen: View {
     @State private var search = ""
     @State private var selectedColumnId: String = ""
     @State private var cardToMove: WorkItem?
+    @State private var showQuickCreate = false
 
     private var isRegular: Bool { sizeClass == .regular }
 
@@ -55,17 +56,12 @@ struct BoardsScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "搜尋標題、標籤、負責人")
             .safeAreaInset(edge: .top, spacing: 0) {
-                boardPickerBar
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await refresh() }
-                    } label: {
-                        Label("重新整理", systemImage: "arrow.clockwise")
-                    }
+                VStack(spacing: 0) {
+                    boardPickerBar
+                    if model.filter.isActive { activeFilterBar }
                 }
             }
+            .toolbar { boardToolbar }
             .overlay(alignment: .bottom) {
                 if let notice = model.demoNotice {
                     Label(notice, systemImage: "info.circle.fill")
@@ -95,6 +91,9 @@ struct BoardsScreen: View {
             NavigationStack {
                 detailView(for: card, isInspector: false)
             }
+        }
+        .sheet(isPresented: $showQuickCreate) {
+            QuickCreateCardSheet(model: model, initialColumnId: selectedColumnId)
         }
         .sheet(item: $cardToMove) { card in
             if let content = model.content {
@@ -156,6 +155,81 @@ struct BoardsScreen: View {
         )
         // Key on id only: a rev-keyed id rebuilds the view and drops open editor/comment drafts; CardDetailView's .task(id: ItemTaskKey) syncs the rev instead.
         .id(card.id)
+    }
+
+    @ToolbarContentBuilder private var boardToolbar: some ToolbarContent {
+                if model.content != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("新增卡片", systemImage: "plus") { showQuickCreate = true }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { filterMenu }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        Label("重新整理", systemImage: "arrow.clockwise")
+                    }
+                }
+    }
+
+    // MARK: Filter
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("負責人", selection: $model.filter.assignee) {
+                Text("全部").tag(String?.none)
+                Text("未指派").tag(String?.some(BoardFilter.unassigned))
+                ForEach(model.filterOptions { $0.assignedTo?.displayName }, id: \.self) { Text($0).tag(String?.some($0)) }
+            }
+            Picker("類型", selection: $model.filter.type) {
+                Text("全部").tag(String?.none)
+                ForEach(model.filterOptions { $0.type }, id: \.self) { Text($0).tag(String?.some($0)) }
+            }
+            Picker("標籤", selection: $model.filter.tag) {
+                Text("全部").tag(String?.none)
+                ForEach(model.filterTags, id: \.self) { Text($0).tag(String?.some($0)) }
+            }
+            if !model.iterations.isEmpty {
+                Picker("疊代", selection: $model.filter.iterationPath) {
+                    Text("全部").tag(String?.none)
+                    ForEach(model.iterations) { it in
+                        Text(it.frame == .current ? it.name + "（目前）" : it.name).tag(String?.some(it.path))
+                    }
+                }
+            }
+            if model.filter.isActive { Button("清除篩選", role: .destructive) { model.filter = BoardFilter() } }
+        } label: {
+            Label("篩選", systemImage: model.filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+    }
+
+    private var activeFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                chip("person", model.filter.assignee.map { $0 == BoardFilter.unassigned ? "未指派" : $0 }) { model.filter.assignee = nil }
+                chip("square.stack", model.filter.type) { model.filter.type = nil }
+                chip("tag", model.filter.tag) { model.filter.tag = nil }
+                chip("calendar", model.filter.iterationPath.flatMap { p in model.iterations.first { $0.path == p }?.name ?? p }) { model.filter.iterationPath = nil }
+                Button("清除") { model.filter = BoardFilter() }.font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+        }
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder private func chip(_ symbol: String, _ text: String?, remove: @escaping () -> Void) -> some View {
+        if let text {
+            Button(action: remove) {
+                Label(text, systemImage: symbol).font(.caption.weight(.semibold))
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.15), in: .capsule)
+                Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("移除篩選 \(text)")
+        }
     }
 
     // MARK: Board Picker Bar

@@ -27,6 +27,12 @@ final class Session {
 
     var organization: String? { client?.organization }
 
+    /// The signed-in user as an identity, for avatars.
+    var meIdentity: IdentityRef? {
+        guard let profile else { return nil }
+        return IdentityRef(id: myIdentityId ?? profile.id, displayName: profile.displayName, uniqueName: profile.emailAddress)
+    }
+
     func restore() async {
         if ProcessInfo.processInfo.arguments.contains("-demo") { await startDemo(); return }
         #if DEBUG

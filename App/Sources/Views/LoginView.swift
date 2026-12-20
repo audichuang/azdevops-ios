@@ -102,19 +102,10 @@ struct SettingsScreen: View {
                 Section("帳號") {
                     LabeledContent("組織", value: session.organization ?? "")
                     if let p = session.profile { LabeledContent("使用者", value: p.displayName) }
+                    NavigationLink("個人資料") { ProfileView() }
                     if session.isDemo { Text("目前是示範資料，所有寫入都不會送出。").foregroundStyle(.secondary) }
                 }
-                Section {
-                    ForEach(session.projects) { project in
-                        Toggle(project.name, isOn: Binding(
-                            get: { session.selectedProjectIds.isEmpty || session.selectedProjectIds.contains(project.id) },
-                            set: { on in
-                                var ids = session.selectedProjectIds.isEmpty ? Set(session.projects.map(\.id)) : session.selectedProjectIds
-                                if on { ids.insert(project.id) } else { ids.remove(project.id) }
-                                session.selectedProjectIds = ids.count == session.projects.count ? [] : ids
-                            }))
-                    }
-                } header: { Text("顯示的專案") } footer: { Text("Pull Request 列表與看板只顯示勾選的專案。") }
+                ProjectFilterSection()
                 Section { Button("登出", role: .destructive) { session.signOut() } }
             }
             .navigationTitle("設定")

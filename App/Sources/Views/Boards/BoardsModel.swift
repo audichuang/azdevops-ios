@@ -17,6 +17,8 @@ final class BoardsModel {
     var selectedCard: WorkItem?
     var moveError: String?
     var demoNotice: String?
+    var filter = BoardFilter()
+    var iterations: [TeamIteration] = []
 
     private var didHandleLaunchCard = false
     private var noticeTask: Task<Void, Never>?
@@ -86,6 +88,7 @@ final class BoardsModel {
         selectedProject = project
         defaults.set(project.id, forKey: key("projectId", org: client.organization))
         teams = []; backlogs = []; selectedTeam = nil; selectedBacklog = nil
+        iterations = []; filter = BoardFilter()
         boardState = .loading
         do {
             async let fetchedTeams = client.teams(project: project.id)
@@ -123,11 +126,15 @@ final class BoardsModel {
         selectedTeam = team
         defaults.set(team.id, forKey: key("teamId", org: client.organization))
         backlogs = []; selectedBacklog = nil
+        iterations = []; filter = BoardFilter()
         boardState = .loading
         do {
+            async let fetchedIterations = try? client.teamIterations(project: project.id, team: team.id)
             let fetchedBacklogs = try await client.backlogs(project: project.id, team: team.id)
+            let teamIterations = await fetchedIterations ?? []
             guard isCurrent(gen) else { return }
             backlogs = fetchedBacklogs
+            iterations = teamIterations
             guard !backlogs.isEmpty else { return }
             let savedId = initial ? defaults.string(forKey: key("backlogId", org: client.organization)) : nil
             let backlog = backlogs.first { $0.id == savedId }
@@ -231,7 +238,8 @@ final class BoardsModel {
     }
 
     func filteredItems(search: String) -> [WorkItem] {
-        guard let items = content?.items else { return [] }
+        guard let all = content?.items else { return [] }
+        let items = filter.isActive ? all.filter(filter.matches) : all
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return items }
         return items.filter { item in
@@ -342,6 +350,36 @@ final class BoardsModel {
             moveError = error.localizedDescription
         }
     }
+
+    // MARK: Quick create and filter options
+
+    /// Types a card may be created as in this column: backlog types that the column maps to a state.
+    func creatableTypes(in column: BoardColumn) -> [String] {
+        let mapped = Set(column.stateMappings.keys)
+        let backlogTypes = (selectedBacklog?.workItemTypes ?? []).map(\.name)
+        let allowed = backlogTypes.filter(mapped.contains)
+        return allowed.isEmpty ? column.stateMappings.keys.sorted() : allowed
+    }
+
+    /// Creates a card straight into a column: the state comes from the column's mapping for the type.
+    /// Returns false (after a notice) in demo mode, where nothing is sent.
+    func quickCreate(title: String, type: String, column: BoardColumn, client: AzureClient) async throws {
+        guard let project = selectedProject, let team = selectedTeam, let board = content?.board else { return }
+        if client.organization == DemoTransport.organization { showDemoNotice("示範資料不會送出變更。"); return }
+        let area = try? await client.teamFieldValues(project: project.id, team: team.id).defaultValue
+        var fields = ["System.Title": title.trimmingCharacters(in: .whitespacesAndNewlines), board.fields.columnField.referenceName: column.name]
+        if let state = column.stateMappings[type] { fields["System.State"] = state }
+        if let area { fields["System.AreaPath"] = area }
+        if let path = filter.iterationPath { fields["System.IterationPath"] = path }
+        _ = try await client.createWorkItem(project: project.id, type: type, fields: fields)
+        await loadBoard(client: client)
+    }
+
+    func filterOptions(_ key: (WorkItem) -> String?) -> [String] {
+        Array(Set((content?.items ?? []).compactMap(key))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    var filterTags: [String] { Array(Set((content?.items ?? []).flatMap(\.tags))).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 
     func replaceItem(_ updated: WorkItem) {
         guard let current = content, let idx = current.items.firstIndex(where: { $0.id == updated.id }) else { return }
