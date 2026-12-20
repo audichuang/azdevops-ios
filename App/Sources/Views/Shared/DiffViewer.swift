@@ -844,7 +844,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             await Task.yield()
         }
         guard !Task.isCancelled else { return }
-        proxy.scrollTo(resolved.itemId, anchor: .top)
+        proxy.scrollTo(resolved.itemId, anchor: .topLeading)
         if resolved.isApproximate, let line = resolved.resolvedLine {
             withAnimation { anchorNotice = "已定位至最接近的第 \(line) 行" }
         }
@@ -1107,7 +1107,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             await Task.yield()
         }
         guard !Task.isCancelled else { return }
-        proxy.scrollTo("split-row-\(resolved.rowId)", anchor: .top)
+        proxy.scrollTo("split-row-\(resolved.rowId)", anchor: .topLeading)
         if resolved.isApproximate, let line = resolved.resolvedLine {
             withAnimation { anchorNotice = "已定位至最接近的第 \(line) 行" }
         }
@@ -1359,7 +1359,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         }
         await Task.yield()
         guard !Task.isCancelled else { return }
-        proxy.scrollTo(resolved.lineNumber, anchor: .top)
+        proxy.scrollTo(resolved.lineNumber, anchor: .topLeading)
         if resolved.isApproximate {
             withAnimation { anchorNotice = "已定位至最接近的第 \(resolved.lineNumber) 行" }
         }
