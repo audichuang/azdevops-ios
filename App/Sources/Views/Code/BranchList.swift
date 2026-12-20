@@ -60,7 +60,7 @@ struct BranchList: View {
     @State private var search = ""
     @State private var source: BranchSource?
     @State private var pullRequestSource: GitRef?
-    @State private var createdPRToOpen: PullRequest?
+    @State private var pullRequestOutcome: CreatePullRequestSheet.Outcome?
     @State private var pendingPR: GitRef?
     @State private var removal: GitRef?
     @State private var deleting = false
@@ -99,13 +99,18 @@ struct BranchList: View {
             CreateBranch(browser: browser, source: source) { pendingPR = $0 }
         }
         .sheet(item: $pullRequestSource, onDismiss: {
-            guard let pr = createdPRToOpen else { return }
-            createdPRToOpen = nil
-            session.pullRequestsRefreshToken += 1
-            router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            guard let outcome = pullRequestOutcome else { return }
+            pullRequestOutcome = nil
+            switch outcome {
+            case let .created(pr):
+                session.pullRequestsRefreshToken += 1
+                router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            case let .existing(pr):
+                router.openPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            }
         }) { branch in
-            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
-                createdPRToOpen = pr
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { outcome in
+                pullRequestOutcome = outcome
             }
         }
         .disabled(deleting)

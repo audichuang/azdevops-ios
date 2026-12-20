@@ -168,6 +168,28 @@ struct InboxModelTests {
         #expect(router.sidebarFileTree != nil)
         router.clearSidebarFileTreeIfPR(18)
         #expect(router.sidebarFileTree == nil)
+
+        // A4: lastCreatedPullRequest must stay in sync when a mutation abandons or completes it.
+        let abandonedCreated = try pr(id: 18, status: "abandoned", draft: true)
+        router.publishPRMutation(.updated(abandonedCreated))
+        #expect(router.lastCreatedPullRequest?.status == "abandoned")
+
+        // A4: openPullRequest opens an existing PR without setting lastCreatedPullRequest.
+        let freshRouter = AppRouter(arguments: ["a"])
+        let existing = try pr(id: 19, status: "active")
+        freshRouter.openPullRequest(existing, isRegular: true)
+        #expect(freshRouter.lastCreatedPullRequest == nil)
+        #expect(freshRouter.selection == .pr(.all))
+        #expect(freshRouter.consumePendingPullRequest(for: .all)?.id == 19)
+
+        // A4: inserting into a list checks that the PR status matches the current filter.
+        let activePR = try pr(id: 1, status: "active")
+        let abandonedPR = try pr(id: 2, status: "abandoned")
+        let completedPR = try pr(id: 3, status: "completed")
+        #expect(PullRequestsScreen.inserting(abandonedPR, into: [activePR], status: .active).map(\.id) == [1])
+        #expect(PullRequestsScreen.inserting(completedPR, into: [activePR], status: .active).map(\.id) == [1])
+        #expect(PullRequestsScreen.inserting(abandonedPR, into: [], status: .abandoned).map(\.id) == [2])
+        #expect(PullRequestsScreen.inserting(completedPR, into: [activePR], status: .all).map(\.id) == [3, 1])
     }
 
     @Test func voteWhenFollowUpReloadFailsPublishesVotedWithoutStaleUpdated() async throws {

@@ -2,15 +2,20 @@ import SwiftUI
 import AzDevOpsKit
 
 struct CreatePullRequestSheet: View {
-    let onOpenPR: (PullRequest) -> Void
+    enum Outcome {
+        case created(PullRequest)
+        case existing(PullRequest)
+    }
+
+    let onComplete: (Outcome) -> Void
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var model: CreatePullRequestModel
     @State private var showAllCommits = false
 
-    init(browser: CodeBrowser, sourceBranch: GitRef, onOpenPR: @escaping (PullRequest) -> Void) {
-        self.onOpenPR = onOpenPR
+    init(browser: CodeBrowser, sourceBranch: GitRef, onComplete: @escaping (Outcome) -> Void) {
+        self.onComplete = onComplete
         _model = State(initialValue: CreatePullRequestModel(
             repo: browser.repo,
             sourceBranch: sourceBranch,
@@ -60,7 +65,7 @@ struct CreatePullRequestSheet: View {
                         Button("建立") {
                             Task {
                                 if let created = await model.submit(isDemo: session.isDemo) {
-                                    onOpenPR(created)
+                                    onComplete(.created(created))
                                     dismiss()
                                 }
                             }
@@ -109,7 +114,7 @@ struct CreatePullRequestSheet: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                 Button {
-                    onOpenPR(pr)
+                    onComplete(.existing(pr))
                     dismiss()
                 } label: {
                     HStack(spacing: 6) {

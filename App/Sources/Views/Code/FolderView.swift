@@ -11,7 +11,7 @@ struct FolderView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var listing: Loadable<CodeFolder> = .loading
     @State private var pullRequestSource: GitRef?
-    @State private var createdPRToOpen: PullRequest?
+    @State private var pullRequestOutcome: CreatePullRequestSheet.Outcome?
     @State private var openedCreatePRHook = false
 
     private struct Location: Hashable {
@@ -72,7 +72,7 @@ struct FolderView: View {
                         }
                         Spacer(minLength: 8)
                         Button("開啟") {
-                            router.requestOpenPullRequest(created, isRegular: horizontalSizeClass == .regular)
+                            router.openPullRequest(created, isRegular: horizontalSizeClass == .regular)
                         }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.bordered)
@@ -133,13 +133,18 @@ struct FolderView: View {
             if let ref = browser.current, ref == old { await load(ref) }
         }
         .sheet(item: $pullRequestSource, onDismiss: {
-            guard let pr = createdPRToOpen else { return }
-            createdPRToOpen = nil
-            session.pullRequestsRefreshToken += 1
-            router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            guard let outcome = pullRequestOutcome else { return }
+            pullRequestOutcome = nil
+            switch outcome {
+            case let .created(pr):
+                session.pullRequestsRefreshToken += 1
+                router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            case let .existing(pr):
+                router.openPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+            }
         }) { branch in
-            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
-                createdPRToOpen = pr
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { outcome in
+                pullRequestOutcome = outcome
             }
         }
         .onChange(of: browser.current, initial: true) { _, ref in

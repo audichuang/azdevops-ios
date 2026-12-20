@@ -56,10 +56,11 @@ struct PullRequestsScreen: View {
 
     private func consumePendingPullRequest() {
         guard let pr = router.consumePendingPullRequest(for: fixedScope) else { return }
-        if status != .active && status != .all { status = .active }
+        let switchedStatus = pr.status == PullRequestStatusFilter.active.rawValue && status != .active && status != .all
+        if switchedStatus { status = .active }
         if fixedScope == nil { pickedScope = .all }
-        if case let .loaded(prs) = state, !prs.contains(where: { $0.id == pr.id && $0.repository.id == pr.repository.id }) {
-            state = .loaded(([pr] + prs).sorted { $0.creationDate > $1.creationDate })
+        if !switchedStatus, case let .loaded(prs) = state {
+            state = .loaded(Self.inserting(pr, into: prs, status: status))
         }
         if pushedPR?.id != pr.id {
             pushedPR = pr
@@ -111,6 +112,16 @@ struct PullRequestsScreen: View {
                 }
             } label: { Label("狀態", systemImage: "line.3.horizontal.decrease") }
         }
+    }
+
+    nonisolated static func inserting(
+        _ pr: PullRequest,
+        into prs: [PullRequest],
+        status: PullRequestStatusFilter
+    ) -> [PullRequest] {
+        guard status == .all || pr.status == status.rawValue else { return prs }
+        guard !prs.contains(where: { $0.id == pr.id && $0.repository.id == pr.repository.id }) else { return prs }
+        return ([pr] + prs).sorted { $0.creationDate > $1.creationDate }
     }
 
     nonisolated static func applying(

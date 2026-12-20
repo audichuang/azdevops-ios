@@ -33,7 +33,7 @@ struct MainTabs: View {
         .onChange(of: session.pendingPullRequest?.id) { _, id in
             guard id != nil, let pr = session.pendingPullRequest else { return }
             session.pendingPullRequest = nil
-            router.requestOpenPullRequest(pr, isRegular: sizeClass == .regular)
+            router.openPullRequest(pr, isRegular: sizeClass == .regular)
         }
     }
 

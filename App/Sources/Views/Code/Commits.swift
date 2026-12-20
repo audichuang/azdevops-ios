@@ -64,7 +64,7 @@ struct CommitDetail: View {
     @State private var source: BranchSource?
     @State private var pullRequestSource: GitRef?
     @State private var pendingPR: GitRef?
-    @State private var createdPRToOpen: PullRequest?
+    @State private var pullRequestOutcome: CreatePullRequestSheet.Outcome?
     @State private var selectedChange: ChangeEntry?
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
     @State private var sidebarState: CommitSidebarFilesState?
@@ -109,12 +109,17 @@ struct CommitDetail: View {
             CreateBranch(browser: browser, source: source) { pendingPR = $0 }
         }
         .sheet(item: $pullRequestSource, onDismiss: {
-            guard let pr = createdPRToOpen else { return }
-            createdPRToOpen = nil
-            session.pullRequestsRefreshToken += 1
-            router.requestOpenPullRequest(pr, isRegular: isRegular)
+            guard let outcome = pullRequestOutcome else { return }
+            pullRequestOutcome = nil
+            switch outcome {
+            case let .created(pr):
+                session.pullRequestsRefreshToken += 1
+                router.requestOpenPullRequest(pr, isRegular: isRegular)
+            case let .existing(pr):
+                router.openPullRequest(pr, isRegular: isRegular)
+            }
         }) { branch in
-            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in createdPRToOpen = pr }
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { outcome in pullRequestOutcome = outcome }
         }
     }
 

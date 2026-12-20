@@ -170,11 +170,20 @@ final class AppRouter {
     func publishPRMutation(_ kind: PullRequestMutation.Kind) {
         prMutationSequence += 1
         latestPRMutation = PullRequestMutation(sequence: prMutationSequence, kind: kind)
+        switch kind {
+        case let .updated(pr):
+            if let last = lastCreatedPullRequest, last.id == pr.id && last.repository.id == pr.repository.id {
+                lastCreatedPullRequest = pr
+            }
+        case let .voted(prId, repoId, reviewerId, vote):
+            if let last = lastCreatedPullRequest, last.id == prId && last.repository.id == repoId {
+                lastCreatedPullRequest = last.withVote(vote, for: reviewerId)
+            }
+        }
     }
 
-    /// Single-state handoff to open a newly created (or existing) PR after its sheet has finished dismissing.
-    func requestOpenPullRequest(_ pr: PullRequest, isRegular: Bool) {
-        lastCreatedPullRequest = pr
+    /// Single-state handoff to open an existing or reopened PR without marking it as newly created.
+    func openPullRequest(_ pr: PullRequest, isRegular: Bool) {
         pendingPullRequestToOpen = pr
         if isRegular {
             expanded.insert("pr")
@@ -182,6 +191,12 @@ final class AppRouter {
         } else {
             compactTab = .pullRequests
         }
+    }
+
+    /// Single-state handoff for a newly created PR: records it for the Code reopen banner and opens it.
+    func requestOpenPullRequest(_ pr: PullRequest, isRegular: Bool) {
+        lastCreatedPullRequest = pr
+        openPullRequest(pr, isRegular: isRegular)
     }
 
     /// Consumes the pending PR once the target PR list is ready. Only the "全部" scope consumes on iPad.
