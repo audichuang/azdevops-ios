@@ -26,7 +26,7 @@ struct CodeScreen: View {
         }
         .task(id: session.organization) { await load() }
         .task(id: browser.map(ObjectIdentifier.init)) { await browser?.reload() }
-        .onChange(of: projects, initial: true) { _, _ in reconcile() }
+        .onChange(of: projects, initial: true) { _, _ in reconcile(projectScopeChanged: true) }
         .onChange(of: router.pendingRepoName) { _, _ in reconcile() }
         .onChange(of: router.pendingRepoId) { _, _ in reconcile() }
     }
@@ -96,10 +96,10 @@ struct CodeScreen: View {
         }
     }
 
-    private func reconcile() {
+    private func reconcile(projectScopeChanged: Bool = false) {
         guard let all = repositories.value else { return }
         let visible = CodeRepository.groups(all, projects: projects, search: "").flatMap(\.1)
-        if let browser, !visible.contains(where: { $0.id == browser.repo.id }) {
+        if projectScopeChanged, let browser, !visible.contains(where: { $0.id == browser.repo.id }) {
             self.browser = nil
             path = []
         }
