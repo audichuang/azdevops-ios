@@ -24,10 +24,24 @@ final class PullRequestDetailModel {
     private let viewedStore: ViewedFilesStore
     private var organizationKey: String = ""
     private var fileContentCache: [String: CachedFilePair] = [:]
+    private var loadGeneration = 0
 
     init(pr: PullRequest, defaults: UserDefaults = .standard) {
         self.pr = pr
         self.viewedStore = ViewedFilesStore(defaults: defaults)
+    }
+
+    private func beginLoad() -> Int {
+        loadGeneration += 1
+        return loadGeneration
+    }
+
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == loadGeneration && !Task.isCancelled
+    }
+
+    func diffIdentity(for change: ChangeEntry) -> String {
+        "\(activeComparison?.id ?? "0")::\(change.displayPath)::\(change.changeType)::\(change.originalPath ?? "")"
     }
 
     var discussion: [PRThread] {
@@ -125,6 +139,7 @@ final class PullRequestDetailModel {
     }
 
     func load(_ client: AzureClient) async {
+        let gen = beginLoad()
         organizationKey = client.organization
         error = nil
         do {
@@ -133,51 +148,95 @@ final class PullRequestDetailModel {
             async let pol = (try? client.policyEvaluations(current)) ?? []
             async let its = client.iterations(current)
             async let ths = client.threads(current)
-            pr = try await fresh
-            iterations = try await its
-            threads = try await ths
-            policies = await pol
-            if let selected = selectedComparison, !comparisonOptions.contains(selected) {
-                selectedComparison = nil
+            let loadedPR = try await fresh
+            let loadedIterations = try await its
+            let loadedThreads = try await ths
+            let loadedPolicies = await pol
+            guard isCurrent(gen) else { return }
+
+            let nextOptions = IterationComparison.options(for: loadedIterations)
+            let nextSelected: IterationComparison?
+            if let selected = selectedComparison, nextOptions.contains(selected) {
+                nextSelected = selected
+            } else {
+                nextSelected = nil
             }
-            if let comp = activeComparison {
-                changes = try await client.changes(pr, iteration: comp.targetIterationId, base: comp.baseIterationId)
+            let nextActive = nextSelected ?? IterationComparison.defaultComparison(for: loadedIterations)
+            let loadedChanges: [ChangeEntry]
+            if let comp = nextActive {
+                loadedChanges = try await client.changes(loadedPR, iteration: comp.targetIterationId, base: comp.baseIterationId)
+            } else {
+                loadedChanges = []
             }
+            guard isCurrent(gen) else { return }
+
+            pr = loadedPR
+            iterations = loadedIterations
+            threads = loadedThreads
+            policies = loadedPolicies
+            selectedComparison = nextSelected
+            changes = loadedChanges
             reloadViewedState()
         } catch {
-            if !(error is CancellationError) { self.error = error }
+            if isCurrent(gen), !(error is CancellationError) { self.error = error }
         }
-        loading = false
+        if loadGeneration == gen {
+            loading = false
+        }
     }
 
     func selectComparison(_ comparison: IterationComparison, client: AzureClient) async {
         guard comparison != activeComparison else { return }
+        let gen = beginLoad()
         organizationKey = client.organization
-        let defaultComp = IterationComparison.defaultComparison(for: iterations)
-        selectedComparison = (comparison == defaultComp) ? nil : comparison
         loadingChanges = true
-        defer { loadingChanges = false }
+        defer {
+            if loadGeneration == gen {
+                loadingChanges = false
+            }
+        }
         do {
-            changes = try await client.changes(pr, iteration: comparison.targetIterationId, base: comparison.baseIterationId)
+            let fetchedChanges = try await client.changes(pr, iteration: comparison.targetIterationId, base: comparison.baseIterationId)
+            guard isCurrent(gen) else { return }
+            let defaultComp = IterationComparison.defaultComparison(for: iterations)
+            selectedComparison = (comparison == defaultComp) ? nil : comparison
+            changes = fetchedChanges
             reloadViewedState()
         } catch {
-            if !(error is CancellationError) {
+            if isCurrent(gen), !(error is CancellationError) {
                 actionError = error.localizedDescription
             }
         }
     }
 
+    private func fileCacheKey(comparison: IterationComparison, change: ChangeEntry) -> String {
+        let commits = comparison.commitPair(in: iterations)
+        return [
+            comparison.id,
+            commits.oldCommit ?? "",
+            commits.newCommit ?? "",
+            change.displayPath,
+            change.changeType,
+            change.originalPath ?? "",
+            change.item.objectId ?? "",
+            change.item.originalObjectId ?? "",
+        ].joined(separator: "::")
+    }
+
     func cachedFileContents(for change: ChangeEntry) -> CachedFilePair? {
-        guard let comp = activeComparison else { return nil }
-        return fileContentCache["\(comp.id)::\(change.displayPath)"]
+        guard let comp = activeComparison, changes.contains(change) else { return nil }
+        return fileContentCache[fileCacheKey(comparison: comp, change: change)]
     }
 
     func loadFileContents(for change: ChangeEntry, client: AzureClient) async throws -> CachedFilePair {
         guard let comp = activeComparison else {
             return CachedFilePair(original: "", modified: "")
         }
-        let path = change.displayPath
-        let cacheKey = "\(comp.id)::\(path)"
+        guard changes.contains(change) else {
+            throw CancellationError()
+        }
+        let gen = loadGeneration
+        let cacheKey = fileCacheKey(comparison: comp, change: change)
         if let cached = fileContentCache[cacheKey] {
             return cached
         }
@@ -186,6 +245,7 @@ final class PullRequestDetailModel {
         let repo = pr.repository.id
         let (oldCommit, newCommit) = comp.commitPair(in: iterations)
 
+        let path = change.displayPath
         let fetchNew = !change.isDelete
         let fetchOld = !change.isAdd
         let oldPath = change.originalPath ?? path
@@ -199,6 +259,9 @@ final class PullRequestDetailModel {
 
         let (n, o) = try await (newText, oldText)
         let pair = CachedFilePair(original: o ?? "", modified: n ?? "")
+        guard isCurrent(gen), activeComparison == comp, changes.contains(change) else {
+            throw CancellationError()
+        }
         fileContentCache[cacheKey] = pair
         return pair
     }

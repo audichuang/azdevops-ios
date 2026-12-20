@@ -142,7 +142,7 @@ struct PRFilesWorkspaceView: View {
                     .help("全螢幕檢視差異")
                 }
             }
-            .id("\(model.activeComparison?.id ?? "0")::\(change.displayPath)")
+            .id(model.diffIdentity(for: change))
         } else {
             ContentUnavailableView("選一個檔案檢視差異", systemImage: "doc.text.magnifyingglass")
         }
@@ -263,7 +263,7 @@ private struct PRFullScreenDiffCover: View {
                     ) {
                         EmptyView()
                     }
-                    .id("\(model.activeComparison?.id ?? "0")::\(change.displayPath)")
+                    .id(model.diffIdentity(for: change))
                 } else {
                     ContentUnavailableView("沒有檔案變更", systemImage: "doc")
                 }
@@ -444,7 +444,7 @@ struct PRFileDiffScreen: View {
                 ) {
                     EmptyView()
                 }
-                .id("\(model.activeComparison?.id ?? "0")::\(change.displayPath)")
+                .id(model.diffIdentity(for: change))
             } else {
                 ContentUnavailableView("找不到檔案", systemImage: "doc")
             }
@@ -528,7 +528,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
                 )
             }
         }
-        .task(id: "\(model.activeComparison?.id ?? "0")::\(change.displayPath)") {
+        .task(id: model.diffIdentity(for: change)) {
             await load(force: false)
         }
     }

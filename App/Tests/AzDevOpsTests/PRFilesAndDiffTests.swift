@@ -299,4 +299,131 @@ struct PRFilesAndDiffTests {
         #expect(model.selectedComparison == nil)
         #expect(model.activeComparison == IterationComparison(targetIterationId: 3, baseIterationId: 0))
     }
+
+    @Test func selectComparisonFetchesFirstGuardsGenerationAndBlocksStaleCache() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        let prJSON = """
+        {
+          "pullRequestId": 12,
+          "status": "active",
+          "createdBy": {"id": "u1", "displayName": "Ann"},
+          "creationDate": "2026-01-01T00:00:00Z",
+          "title": "PR 12",
+          "sourceRefName": "refs/heads/feat",
+          "targetRefName": "refs/heads/main",
+          "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(prJSON.utf8))
+
+        final class RaceTransport: Transport, @unchecked Sendable {
+            let prJSON: String
+            let slowIter1Started = Gate()
+            let slowIter1Gate = Gate()
+            nonisolated(unsafe) var failCompareTo1 = false
+            init(prJSON: String) { self.prJSON = prJSON }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let compareTo = query.first { $0.name == "$compareTo" }?.value ?? "0"
+
+                if path.hasSuffix("/pullrequests/12") {
+                    return (Data(prJSON.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/iterations") {
+                    let json = #"{"value":[{"id":1,"sourceRefCommit":{"commitId":"src1"},"commonRefCommit":{"commitId":"base0"}},{"id":2,"sourceRefCommit":{"commitId":"src2"},"commonRefCommit":{"commitId":"base0"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/iterations/1/changes") {
+                    await slowIter1Started.open()
+                    await slowIter1Gate.wait()
+                    let json = #"{"changeEntries":[{"changeType":"add","item":{"path":"/Sources/File.swift"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/iterations/2/changes") {
+                    if compareTo == "1" {
+                        if failCompareTo1 {
+                            return (Data(#"{"message":"Temporary failure"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+                        }
+                        let json = #"{"changeEntries":[{"changeType":"edit","item":{"path":"/Sources/File.swift"}}]}"#
+                        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    // 0->2 has File.swift as "add" (so old content is not fetched).
+                    let json = #"{"changeEntries":[{"changeType":"add","item":{"path":"/Sources/File.swift"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/items") {
+                    let version = query.first { $0.name == "versionDescriptor.version" }?.value ?? ""
+                    let body = version == "src1" ? "v1 original" : "v2 modified"
+                    return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = RaceTransport(prJSON: prJSON)
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let suite = "PRSelectComparison-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+        let oldAddChange = try #require(model.changes.first)
+        #expect(oldAddChange.isAdd)
+
+        // 1. Failed switch must leave selectedComparison, activeComparison, and changes untouched.
+        transport.failCompareTo1 = true
+        let comp1to2 = IterationComparison(targetIterationId: 2, baseIterationId: 1)
+        await model.selectComparison(comp1to2, client: client)
+        #expect(model.selectedComparison == nil)
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 2, baseIterationId: 0))
+        #expect(model.changes == [oldAddChange])
+        #expect(model.actionError != nil)
+
+        // 2. While a slow switch (0->1) is in flight, activeComparison must NOT flip prematurely.
+        transport.failCompareTo1 = false
+        let comp0to1 = IterationComparison(targetIterationId: 1, baseIterationId: 0)
+        let slowTask = Task { await model.selectComparison(comp0to1, client: client) }
+        await transport.slowIter1Started.wait()
+        #expect(model.activeComparison == IterationComparison(targetIterationId: 2, baseIterationId: 0), "activeComparison must not change before new changes return")
+
+        // 3. A newer switch (1->2) completes first; the stale 0->1 completion must be ignored.
+        await model.selectComparison(comp1to2, client: client)
+        #expect(model.activeComparison == comp1to2)
+        let newEditChange = try #require(model.changes.first)
+        #expect(newEditChange.isEdit)
+
+        await transport.slowIter1Gate.open()
+        await slowTask.value
+        #expect(model.activeComparison == comp1to2, "stale comparison response must not overwrite newer selection")
+        #expect(model.changes == [newEditChange])
+
+        // 4. Attempting to load contents with the stale `add` change under 1->2 must NOT poison cache for `newEditChange`.
+        _ = try? await model.loadFileContents(for: oldAddChange, client: client)
+        #expect(model.cachedFileContents(for: newEditChange) == nil)
+        let pair = try await model.loadFileContents(for: newEditChange, client: client)
+        #expect(pair.original == "v1 original" && pair.modified == "v2 modified")
+    }
 }
