@@ -294,7 +294,7 @@ struct PullRequestDetailView: View {
         if model.pr.status == "active" {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Section(myVote == .none ? "選擇審查結果" : "目前：\(myVote.label)") {
+                    SwiftUI.Section(myVote == .none ? "選擇審查結果" : "目前：\(myVote.label)") {
                         ForEach([Vote.approved, .approvedWithSuggestions, .waitingForAuthor, .rejected], id: \.self) { vote in
                             Button { Task { await cast(vote) } } label: {
                                 if vote == myVote {
