@@ -237,78 +237,72 @@ struct WorkItemEditSheet: View {
 
 // MARK: Create sheet
 
-struct NewWorkItemSheet: View {
-    let projects: [Project]
-    var initialProject: String? = nil
-    let onCreated: (WorkItem) -> Void
+@MainActor @Observable
+final class NewWorkItemModel {
+    var project = ""
+    var meta = ProjectMetadata()
+    var type = ""
+    var title = ""
+    var description = ""
+    var assignee: IdentityRef?
+    var area = ""
+    var iteration = ""
+    var priority: Int?
+    var tags: [String] = []
+    var loadingMeta = false
+    var busy = false
+    var error: String?
 
-    @Environment(Session.self) private var session
-    @Environment(\.dismiss) private var dismiss
-    @State private var project = ""
-    @State private var meta = ProjectMetadata()
-    @State private var type = ""
-    @State private var title = ""
-    @State private var description = ""
-    @State private var assignee: IdentityRef?
-    @State private var area = ""
-    @State private var iteration = ""
-    @State private var priority: Int?
-    @State private var tags: [String] = []
-    @State private var busy = false
-    @State private var error: String?
+    private var lastStartedProject: String?
+    private var readyProject: String?
+    private var metaGeneration = 0
 
-    private var canCreate: Bool { !busy && !project.isEmpty && !type.isEmpty && !title.trimmingCharacters(in: .whitespaces).isEmpty }
+    var canCreate: Bool {
+        !busy && !loadingMeta && !project.isEmpty && readyProject == project && !type.isEmpty && !title.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("專案", selection: $project) { ForEach(projects) { Text($0.name).tag($0.name) } }
-                    Picker("類型", selection: $type) { ForEach(meta.creatableTypes) { Text($0.name).tag($0.name) } }
-                    TextField("標題", text: $title, axis: .vertical)
-                }
-                Section("描述") {
-                    NavigationLink {
-                        MarkdownEditor(text: $description, placeholder: "用 Markdown 撰寫描述…").padding()
-                            .navigationTitle("描述").navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Text(description.isEmpty ? "新增描述" : description).lineLimit(2).foregroundStyle(description.isEmpty ? .secondary : .primary)
-                    }
-                }
-                Section("欄位") {
-                    AssigneeField(assignee: $assignee, members: meta.members)
-                    PathPicker(title: "區域", selection: $area, options: meta.areas, emptyLabel: "預設")
-                    PathPicker(title: "疊代", selection: $iteration, options: meta.iterations, emptyLabel: "預設")
-                    PriorityPicker(priority: $priority)
-                }
-                Section("標籤") { TagEditor(tags: $tags, suggestions: meta.tags) }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
-            }
-            .navigationTitle("新增工作項目")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("建立") { Task { await create() } }.disabled(!canCreate) }
-            }
-            .task(id: projects.count) {
-                if project.isEmpty { project = initialProject.flatMap { n in projects.first { $0.name == n }?.name } ?? projects.first?.name ?? "" }
-            }
-            .task(id: project) { await loadMeta() }
+    func loadMeta(client: AzureClient) async {
+        let targetProject = project
+        guard !targetProject.isEmpty else {
+            metaGeneration += 1
+            meta = ProjectMetadata()
+            type = ""
+            readyProject = nil
+            loadingMeta = false
+            return
         }
-        .interactiveDismissDisabled(!title.isEmpty || !description.isEmpty)
-    }
+        metaGeneration += 1
+        let gen = metaGeneration
+        let isProjectSwitch = lastStartedProject != nil && lastStartedProject != targetProject
+        lastStartedProject = targetProject
+        readyProject = nil
+        loadingMeta = true
 
-    private func loadMeta() async {
-        guard let client = session.client, !project.isEmpty else { return }
-        let loaded = await ProjectMetadata.load(client, project: project)
+        if isProjectSwitch {
+            type = ""
+            assignee = nil
+            area = ""
+            iteration = ""
+            tags = []
+            meta = ProjectMetadata()
+        } else if type.isEmpty {
+            meta = ProjectMetadata()
+        }
+
+        let loaded = await ProjectMetadata.load(client, project: targetProject)
+        guard !Task.isCancelled, gen == metaGeneration, project == targetProject else { return }
+
         meta = loaded
-        assignee = nil; area = ""; iteration = ""; tags = []
-        if !loaded.creatableTypes.contains(where: { $0.name == type }) { type = loaded.defaultType ?? "" }
+        readyProject = targetProject
+        if !loaded.creatableTypes.contains(where: { $0.name == type }) {
+            type = loaded.defaultType ?? ""
+        }
+        loadingMeta = false
     }
 
-    private func create() async {
-        guard let client = session.client else { return }
-        if session.isDemo { error = "示範資料不會送出變更。"; return }
+    func create(client: AzureClient, isDemo: Bool) async -> WorkItem? {
+        if isDemo { error = "示範資料不會送出變更。"; return nil }
+        guard canCreate else { return nil }
         busy = true; error = nil
         defer { busy = false }
         let fields: [String: String] = [
@@ -319,11 +313,70 @@ struct NewWorkItemSheet: View {
             "System.Tags": tags.joined(separator: "; "),
         ]
         do {
-            let item = try await client.createWorkItem(project: project, type: type, fields: fields, markdownDescription: description)
-            onCreated(item)
-            dismiss()
+            return try await client.createWorkItem(project: project, type: type, fields: fields, markdownDescription: description)
         } catch {
             self.error = error.localizedDescription
+            return nil
+        }
+    }
+}
+
+struct NewWorkItemSheet: View {
+    let projects: [Project]
+    var initialProject: String? = nil
+    let onCreated: (WorkItem) -> Void
+
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var form = NewWorkItemModel()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("專案", selection: $form.project) { ForEach(projects) { Text($0.name).tag($0.name) } }
+                    Picker("類型", selection: $form.type) { ForEach(form.meta.creatableTypes) { Text($0.name).tag($0.name) } }
+                    TextField("標題", text: $form.title, axis: .vertical)
+                }
+                Section("描述") {
+                    NavigationLink {
+                        MarkdownEditor(text: $form.description, placeholder: "用 Markdown 撰寫描述…").padding()
+                            .navigationTitle("描述").navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Text(form.description.isEmpty ? "新增描述" : form.description).lineLimit(2).foregroundStyle(form.description.isEmpty ? .secondary : .primary)
+                    }
+                }
+                Section("欄位") {
+                    AssigneeField(assignee: $form.assignee, members: form.meta.members)
+                    PathPicker(title: "區域", selection: $form.area, options: form.meta.areas, emptyLabel: "預設")
+                    PathPicker(title: "疊代", selection: $form.iteration, options: form.meta.iterations, emptyLabel: "預設")
+                    PriorityPicker(priority: $form.priority)
+                }
+                Section("標籤") { TagEditor(tags: $form.tags, suggestions: form.meta.tags) }
+                if let error = form.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+            }
+            .navigationTitle("新增工作項目")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("建立") { Task { await create() } }.disabled(!form.canCreate) }
+            }
+            .task(id: projects.count) {
+                if form.project.isEmpty { form.project = initialProject.flatMap { n in projects.first { $0.name == n }?.name } ?? projects.first?.name ?? "" }
+            }
+            .task(id: form.project) {
+                guard let client = session.client else { return }
+                await form.loadMeta(client: client)
+            }
+        }
+        .interactiveDismissDisabled(!form.title.isEmpty || !form.description.isEmpty)
+    }
+
+    private func create() async {
+        guard let client = session.client else { return }
+        if let item = await form.create(client: client, isDemo: session.isDemo) {
+            onCreated(item)
+            dismiss()
         }
     }
 }

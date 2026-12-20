@@ -179,6 +179,104 @@ private extension WorkItemTypeInfo {
         #expect(okModel.canEditFields)
         #expect(okModel.item.rev == 5 && okModel.item.tags == ["keep-me"])
     }
+
+    @MainActor
+    @Test func newWorkItemKeepsFirstLoadTagsClearsOnProjectSwitchAndIgnoresStaleLoad() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+        final class ProjectMetaTransport: Transport, @unchecked Sendable {
+            let projAGate = Gate()
+            let projAStarted = Gate()
+            let projBGate = Gate()
+            let projBStarted = Gate()
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                if path.contains("/ProjA/") && path.hasSuffix("/workitemtypes") {
+                    await projAStarted.open()
+                    await projAGate.wait()
+                    return (Data(#"{"value":[{"name":"User Story"}]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.contains("/ProjB/") && path.hasSuffix("/workitemtypes") {
+                    await projBStarted.open()
+                    await projBGate.wait()
+                    return (Data(#"{"value":[{"name":"Product Backlog Item"}]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let transport = ProjectMetaTransport()
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let form = NewWorkItemModel()
+        form.project = "ProjA"
+        form.title = "My new item"
+        form.tags = ["typed-early"]
+
+        // First load starts: cannot create yet, user tags stay intact.
+        let loadA = Task { await form.loadMeta(client: client) }
+        await transport.projAStarted.wait()
+        #expect(!form.canCreate, "cannot create while initial metadata is loading")
+        await transport.projAGate.open()
+        await loadA.value
+        #expect(form.type == "User Story")
+        #expect(form.tags == ["typed-early"], "first load must not wipe user-entered tags")
+        #expect(form.canCreate)
+
+        // Populate project-dependent fields, then switch to ProjB.
+        form.assignee = IdentityRef(id: "u1", displayName: "Ann")
+        form.area = "ProjA\\iOS"
+        form.iteration = "ProjA\\Sprint 1"
+
+        form.project = "ProjB"
+        let loadB = Task { await form.loadMeta(client: client) }
+        await transport.projBStarted.wait()
+        #expect(form.type.isEmpty, "stale type must be cleared immediately on project switch")
+        #expect(form.assignee == nil && form.area.isEmpty && form.iteration.isEmpty && form.tags.isEmpty)
+        #expect(!form.canCreate, "create must stay disabled until ProjB metadata finishes")
+
+        // Also test a stale load race: start a slow load for ProjB (already in flight), then switch back to ProjA which completes immediately.
+        let freshTransport = ProjectMetaTransport()
+        await freshTransport.projAGate.open() // ProjA finishes immediately
+        let raceClient = AzureClient(organization: "org", token: "t", transport: freshTransport)
+        let raceForm = NewWorkItemModel()
+        raceForm.project = "ProjB"
+        raceForm.title = "Race test"
+        let slowB = Task { await raceForm.loadMeta(client: raceClient) }
+        await freshTransport.projBStarted.wait()
+
+        // Switch to ProjA while ProjB is still in flight.
+        raceForm.project = "ProjA"
+        await raceForm.loadMeta(client: raceClient)
+        #expect(raceForm.type == "User Story")
+        #expect(raceForm.canCreate)
+
+        // Now release slow ProjB; its stale result must be ignored.
+        await freshTransport.projBGate.open()
+        await slowB.value
+        #expect(raceForm.project == "ProjA")
+        #expect(raceForm.type == "User Story")
+        #expect(raceForm.canCreate)
+
+        // Clean up first loadB task.
+        await transport.projBGate.open()
+        await loadB.value
+        #expect(form.type == "Product Backlog Item")
+        #expect(form.canCreate)
+    }
 }
 
 @Suite struct WorkItemListTests {
