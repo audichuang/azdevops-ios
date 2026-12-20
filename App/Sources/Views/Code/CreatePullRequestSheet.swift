@@ -161,21 +161,10 @@ struct CreatePullRequestSheet: View {
     private var branchesSection: some View {
         Section("分支") {
             VStack(alignment: .leading, spacing: 0) {
-                branchNode(model.sourceBranch.shortName, caption: "從", filled: false)
-                HStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        Rectangle().fill(Theme.accent.opacity(0.45)).frame(width: 2)
-                        Image(systemName: "arrowtriangle.down.fill")
-                            .font(.system(size: 8))
-                            .foregroundStyle(Theme.accent)
-                    }
-                    .frame(width: 22)
-                    flowSummary
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 44)
+                RouteNode(name: model.sourceBranch.shortName, caption: "從")
+                RouteLink { flowSummary }
                 if model.availableTargets.isEmpty {
-                    branchNode("沒有其他分支", caption: "合併到", filled: true)
+                    RouteNode(name: "沒有其他分支", caption: "合併到", filled: true)
                         .foregroundStyle(.secondary)
                 } else {
                     Menu {
@@ -186,7 +175,7 @@ struct CreatePullRequestSheet: View {
                             }
                         }
                     } label: {
-                        branchNode(model.targetBranch?.shortName ?? "選擇目標分支", caption: "合併到", filled: true, menu: true)
+                        RouteNode(name: model.targetBranch?.shortName ?? "選擇目標分支", caption: "合併到", filled: true, menu: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("目標分支，\(model.targetBranch?.shortName ?? "未選擇")")
@@ -194,31 +183,6 @@ struct CreatePullRequestSheet: View {
             }
             .padding(.vertical, 6)
         }
-    }
-
-    private func branchNode(_ name: String, caption: String, filled: Bool, menu: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if filled { Circle().fill(Theme.accent) }
-                else { Circle().strokeBorder(Theme.accent, lineWidth: 2.5) }
-            }
-            .frame(width: 16, height: 16)
-            .frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(caption).font(.caption).foregroundStyle(.secondary)
-                Text(name)
-                    .font(.subheadline.monospaced().weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 4)
-            if menu {
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .contentShape(.rect)
     }
 
     /// What travels along the route: commits ahead and files changed.

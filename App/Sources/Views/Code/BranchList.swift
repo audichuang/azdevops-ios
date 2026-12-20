@@ -250,14 +250,30 @@ struct CreateBranch: View {
                         Text(issue).foregroundStyle(Theme.voteRejected).font(.footnote)
                     }
                 }
+                // Drawn as a route: where the new branch starts and the commit it starts from.
                 Section("起點") {
-                    Picker("來源", selection: $selected) {
-                        Text(source.title).tag(nil as GitRef?)
-                        ForEach(browser.orderedBranches.filter { $0.shortName != source.title }) { branch in
-                            Text(branch.shortName).tag(Optional(branch))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Menu {
+                            Picker("來源", selection: $selected) {
+                                Text(source.title).tag(nil as GitRef?)
+                                ForEach(browser.orderedBranches.filter { $0.shortName != source.title }) { branch in
+                                    Text(branch.shortName).tag(Optional(branch))
+                                }
+                            }
+                        } label: {
+                            RouteNode(name: selected?.shortName ?? source.title, caption: "從", menu: true)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("來源分支，\(selected?.shortName ?? source.title)")
+                        RouteLink {
+                            Text("於 \(String(commit.prefix(8)))")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        RouteNode(name: name.isEmpty ? "新分支" : name, caption: "建立", filled: true)
+                            .foregroundStyle(name.isEmpty ? .secondary : .primary)
                     }
-                    Text(commit).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
                 }
                 if let error { Text(error).foregroundStyle(Theme.voteRejected) }
             }
