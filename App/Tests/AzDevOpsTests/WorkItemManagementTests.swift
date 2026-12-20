@@ -110,6 +110,75 @@ private extension WorkItemTypeInfo {
         #expect(meta.creatableTypes.map(\.name) == ["Bug", "User Story"])
         #expect(meta.defaultType == "User Story")
     }
+
+    @MainActor
+    @Test func editModelDiffsAgainstCapturedBaseRevAndKeepsDraftOn412() async throws {
+        final class ConflictTransport: Transport, @unchecked Sendable {
+            nonisolated(unsafe) var capturedOps: [[String: Any]] = []
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                if let body = request.httpBody,
+                   let ops = try? JSONSerialization.jsonObject(with: body) as? [[String: Any]] {
+                    capturedOps = ops
+                }
+                return (Data(#"{"message":"Revision mismatch"}"#.utf8),
+                        HTTPURLResponse(url: request.url!, statusCode: 412, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let base = item(42, assignee: "ann", tags: "ios; v1", rev: 4, title: "Original")
+        let editModel = WorkItemEditModel(item: base)
+        editModel.draft.title = "Edited locally"
+
+        // Ops must test the captured base rev (4) and touch only the changed title.
+        let ops = editModel.ops
+        try #require(ops.count == 2)
+        #expect(ops[0].op == "test" && ops[0].path == "/rev" && ops[0].value == .number(4))
+        #expect(ops[1].path == "/fields/System.Title" && ops[1].value == .string("Edited locally"))
+
+        let transport = ConflictTransport()
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let saved = await editModel.save(client: client, isDemo: false)
+        #expect(saved == nil)
+        #expect(editModel.draft.title == "Edited locally", "draft must be preserved on 412")
+        #expect(editModel.draft.tags == ["ios", "v1"])
+        #expect(editModel.error?.contains("已被別人更新") == true)
+        #expect(transport.capturedOps.first?["path"] as? String == "/rev")
+        #expect(transport.capturedOps.first?["value"] as? Int == 4)
+    }
+
+    @MainActor
+    @Test func cardDetailDisablesEditingUntilFullItemLoads() async throws {
+        final class PartialThenFullTransport: Transport, @unchecked Sendable {
+            let shouldFail: Bool
+            init(shouldFail: Bool) { self.shouldFail = shouldFail }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                if path.hasSuffix("/workitems/7") {
+                    if shouldFail {
+                        return (Data(#"{"message":"boom"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+                    }
+                    let json = #"{"id":7,"rev":5,"fields":{"System.Title":"Full","System.WorkItemType":"User Story","System.State":"Active","System.Tags":"keep-me","System.TeamProject":"P"}}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/comments") {
+                    return (Data(#"{"comments":[],"totalCount":0}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let cardStub = item(7, tags: "", rev: 4, title: "Partial card")
+        let failingModel = CardDetailModel(item: cardStub)
+        #expect(!failingModel.canEditFields)
+        await failingModel.load(AzureClient(organization: "org", token: "t", transport: PartialThenFullTransport(shouldFail: true)), fallbackProject: "P", cachedTypeInfo: nil)
+        #expect(!failingModel.canEditFields, "editing stays disabled when full item load fails")
+
+        let okModel = CardDetailModel(item: cardStub)
+        #expect(!okModel.canEditFields)
+        await okModel.load(AzureClient(organization: "org", token: "t", transport: PartialThenFullTransport(shouldFail: false)), fallbackProject: "P", cachedTypeInfo: nil)
+        #expect(okModel.canEditFields)
+        #expect(okModel.item.rev == 5 && okModel.item.tags == ["keep-me"])
+    }
 }
 
 @Suite struct WorkItemListTests {

@@ -31,6 +31,7 @@ final class CardDetailModel {
     var loadingComments = false
     var states: [WorkItemTypeInfo.StateInfo] = []
     var loading = true
+    var hasLoadedFullItem = false
     var error: Error?
     var actionError: String?
     var links: [(kind: LinkKind, item: WorkItem)] = []
@@ -39,6 +40,8 @@ final class CardDetailModel {
     init(item: WorkItem) {
         self.item = item
     }
+
+    var canEditFields: Bool { !loading && error == nil && hasLoadedFullItem }
 
     var areaPath: String? { item.string("System.AreaPath") }
     var iterationPath: String? { item.string("System.IterationPath") }
@@ -74,6 +77,7 @@ final class CardDetailModel {
             let full = try await fullItemTask
             let loadedComments = await commentsResult
             item = full
+            hasLoadedFullItem = true
             switch loadedComments {
             case let .success(list):
                 comments = list

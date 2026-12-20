@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 import AzDevOpsKit
 
 // MARK: Field pickers
@@ -137,77 +138,99 @@ struct PriorityPicker: View {
 
 // MARK: Edit sheet
 
+@MainActor @Observable
+final class WorkItemEditModel {
+    let baseItem: WorkItem
+    var draft: WorkItemDraft
+    var meta = ProjectMetadata()
+    var loadingMeta = true
+    var busy = false
+    var error: String?
+
+    init(item: WorkItem) {
+        self.baseItem = item
+        self.draft = WorkItemDraft(item: item)
+    }
+
+    var ops: [PatchOp] { draft.patchOps(from: baseItem) }
+
+    func loadMeta(client: AzureClient, project: String) async {
+        meta = await ProjectMetadata.load(client, project: project)
+        loadingMeta = false
+    }
+
+    func save(client: AzureClient, isDemo: Bool) async -> WorkItem? {
+        if isDemo { error = "示範資料不會送出變更。"; return nil }
+        let patch = ops
+        guard !patch.isEmpty else { return nil }
+        busy = true; error = nil
+        defer { busy = false }
+        do {
+            return try await client.updateWorkItem(baseItem.id, patch)
+        } catch let e as APIError where e.statusCode == 412 {
+            error = "此工作項目已被別人更新，請關閉後重新開啟再編輯，避免覆寫對方的修改。"
+            return nil
+        } catch {
+            self.error = error.localizedDescription
+            return nil
+        }
+    }
+}
+
 struct WorkItemEditSheet: View {
-    let item: WorkItem
     let project: String
     let onSaved: (WorkItem) -> Void
 
     @Environment(Session.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: WorkItemDraft
-    @State private var meta = ProjectMetadata()
-    @State private var loadingMeta = true
-    @State private var busy = false
-    @State private var error: String?
+    @State private var editModel: WorkItemEditModel
 
     init(item: WorkItem, project: String, onSaved: @escaping (WorkItem) -> Void) {
-        self.item = item; self.project = project; self.onSaved = onSaved
-        _draft = State(initialValue: WorkItemDraft(item: item))
+        self.project = project
+        self.onSaved = onSaved
+        _editModel = State(initialValue: WorkItemEditModel(item: item))
     }
-
-    private var ops: [PatchOp] { draft.patchOps(from: item) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("標題") { TextField("標題", text: $draft.title, axis: .vertical) }
+                Section("標題") { TextField("標題", text: $editModel.draft.title, axis: .vertical) }
                 Section("欄位") {
-                    AssigneeField(assignee: $draft.assignee, members: meta.members)
-                    PathPicker(title: "區域", selection: $draft.area, options: meta.areas)
-                    PathPicker(title: "疊代", selection: $draft.iteration, options: meta.iterations)
-                    PriorityPicker(priority: $draft.priority)
-                    if item.effortField != nil {
+                    AssigneeField(assignee: $editModel.draft.assignee, members: editModel.meta.members)
+                    PathPicker(title: "區域", selection: $editModel.draft.area, options: editModel.meta.areas)
+                    PathPicker(title: "疊代", selection: $editModel.draft.iteration, options: editModel.meta.iterations)
+                    PriorityPicker(priority: $editModel.draft.priority)
+                    if editModel.baseItem.effortField != nil {
                         LabeledContent("點數") {
-                            TextField("0", value: $draft.effort, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            TextField("0", value: $editModel.draft.effort, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                         }
                     }
                 }
-                Section("標籤") { TagEditor(tags: $draft.tags, suggestions: meta.tags) }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+                Section("標籤") { TagEditor(tags: $editModel.draft.tags, suggestions: editModel.meta.tags) }
+                if let error = editModel.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
             }
-            .overlay { if loadingMeta && meta.members.isEmpty { ProgressView().controlSize(.small).frame(maxHeight: .infinity, alignment: .top).padding(.top, 4) } }
-            .navigationTitle("編輯 #\(item.id)")
+            .overlay { if editModel.loadingMeta && editModel.meta.members.isEmpty { ProgressView().controlSize(.small).frame(maxHeight: .infinity, alignment: .top).padding(.top, 4) } }
+            .navigationTitle("編輯 #\(editModel.baseItem.id)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") { Task { await save() } }.disabled(busy || ops.isEmpty || draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("儲存") { Task { await save() } }.disabled(editModel.busy || editModel.ops.isEmpty || editModel.draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .task { await loadMeta() }
+            .task {
+                guard let client = session.client else { return }
+                await editModel.loadMeta(client: client, project: project)
+            }
         }
-        .interactiveDismissDisabled(!ops.isEmpty)
-    }
-
-    private func loadMeta() async {
-        guard let client = session.client else { return }
-        meta = await ProjectMetadata.load(client, project: project)
-        loadingMeta = false
+        .interactiveDismissDisabled(!editModel.ops.isEmpty)
     }
 
     private func save() async {
         guard let client = session.client else { return }
-        if session.isDemo { error = "示範資料不會送出變更。"; return }
-        busy = true; error = nil
-        defer { busy = false }
-        do {
-            let updated = try await client.updateWorkItem(item.id, ops)
+        if let updated = await editModel.save(client: client, isDemo: session.isDemo) {
             onSaved(updated)
             dismiss()
-        } catch let e as APIError where e.statusCode == 412 {
-            error = "此工作項目已被別人更新，請關閉後重新開啟再編輯，避免覆寫對方的修改。"
-        } catch {
-            self.error = error.localizedDescription
         }
     }
 }

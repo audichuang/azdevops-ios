@@ -18,7 +18,7 @@ struct CardDetailView: View {
     @State private var model: CardDetailModel
     @State private var editingField: EditingField?
     @State private var showCommentComposer = false
-    @State private var showEditor = false
+    @State private var editingItem: WorkItem?
     @State private var showAllHistory = false
 
     struct ItemTaskKey: Hashable {
@@ -110,8 +110,8 @@ struct CardDetailView: View {
                 onUpdated(updated, false)
             }
         }
-        .sheet(isPresented: $showEditor) {
-            WorkItemEditSheet(item: model.item, project: model.projectName(fallback: fallbackProject)) { updated in
+        .sheet(item: $editingItem) { target in
+            WorkItemEditSheet(item: target, project: model.projectName(fallback: fallbackProject)) { updated in
                 model.item = updated
                 onUpdated(updated, false)
                 Task { await reload() }
@@ -183,8 +183,9 @@ struct CardDetailView: View {
                     Spacer()
                 }
                 stateMenu
-                Button { showEditor = true } label: { Label("編輯", systemImage: "pencil").font(.caption.weight(.semibold)) }
+                Button { editingItem = model.item } label: { Label("編輯", systemImage: "pencil").font(.caption.weight(.semibold)) }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                    .disabled(!model.canEditFields)
                 if isInspector { Spacer() }
             }
 
