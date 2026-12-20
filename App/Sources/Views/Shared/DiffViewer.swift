@@ -260,6 +260,64 @@ enum DiffAnchorResolver {
     }
 }
 
+/// Mode picker that stays honest in compact portrait (showing only inline/full as selectable modes,
+/// plus a clear "並排需橫向" chip that preserves split preference across rotation).
+struct DiffModePicker: View {
+    @Binding var mode: DiffDisplayMode
+    var onPortraitSplitHint: (() -> Void)? = nil
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isCompactPortrait: Bool {
+        horizontalSizeClass == .compact && verticalSizeClass == .regular
+    }
+
+    var body: some View {
+        if isCompactPortrait {
+            HStack(spacing: 6) {
+                Picker("檢視模式", selection: Binding(
+                    get: { mode == .full ? DiffDisplayMode.full : DiffDisplayMode.inline },
+                    set: { mode = $0 }
+                )) {
+                    Text(DiffDisplayMode.inline.rawValue).tag(DiffDisplayMode.inline)
+                    Text(DiffDisplayMode.full.rawValue).tag(DiffDisplayMode.full)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityLabel("差異檢視模式")
+
+                Button {
+                    mode = (mode == .split) ? .inline : .split
+                    if mode == .split { onPortraitSplitHint?() }
+                } label: {
+                    Label(mode == .split ? "橫向並排" : "並排需橫向", systemImage: "rectangle.split.2x1")
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(mode == .split ? Color.accentColor : Color.secondary)
+                .background(
+                    mode == .split ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(.fill.tertiary),
+                    in: .rect(cornerRadius: 8)
+                )
+                .accessibilityLabel(mode == .split ? "已預約橫向並排，目前為行內檢視" : "並排需橫向，點擊預約橫向並排")
+            }
+        } else {
+            Picker("檢視模式", selection: $mode) {
+                ForEach(DiffDisplayMode.allCases) { m in
+                    Text(m.rawValue).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("差異檢視模式")
+        }
+    }
+}
+
 /// Shared multi-mode diff viewer used by PR file reviews and commit diffs.
 /// Supports inline (unified), side-by-side (aligned with word-level highlights), and full-file modes.
 struct DiffViewer<HeaderTrailing: View>: View {
@@ -279,6 +337,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ScaledMetric(relativeTo: .footnote) private var compactScaledCodeSize: CGFloat = 12
+    @ScaledMetric(relativeTo: .footnote) private var regularScaledCodeSize: CGFloat = 13
 
     @State private var document: DiffDocument?
     @State private var expandAllUnchanged = false
@@ -348,8 +408,11 @@ struct DiffViewer<HeaderTrailing: View>: View {
     }
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
-    private var codeFontSize: CGFloat { isRegular ? 12.5 : 11.5 }
-    private var rowHeight: CGFloat { isRegular ? 21 : 19 }
+    private var codeFontSize: CGFloat {
+        let base = isRegular ? regularScaledCodeSize : compactScaledCodeSize
+        return min(max(base, 10), 22)
+    }
+    private var rowHeight: CGFloat { ceil(codeFontSize * 1.65) }
 
     private var changeTypes: Set<String> {
         Set(changeType.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
@@ -397,11 +460,6 @@ struct DiffViewer<HeaderTrailing: View>: View {
         VStack(spacing: 0) {
             if showHeaderBar {
                 diffHeaderBar
-                Divider()
-            }
-
-            if mode == .split && isCompactPortrait {
-                portraitSplitHintBanner
                 Divider()
             }
 
@@ -550,13 +608,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
     }
 
     private var modeSegmentedControl: some View {
-        Picker("檢視模式", selection: $mode) {
-            ForEach(DiffDisplayMode.allCases) { m in
-                Text(m.rawValue).tag(m)
-            }
+        DiffModePicker(mode: $mode) {
+            withAnimation { anchorNotice = "並排需橫向：旋轉裝置至橫向時將自動切換為並排" }
         }
-        .pickerStyle(.segmented)
-        .accessibilityLabel("差異檢視模式")
     }
 
     private var wordWrapToggleButton: some View {

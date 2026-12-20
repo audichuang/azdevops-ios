@@ -428,13 +428,8 @@ private struct CommitFullScreenDiffCover: View {
                 }
 
                 ToolbarItem(placement: .principal) {
-                    Picker("檢視模式", selection: $diffMode) {
-                        ForEach(DiffDisplayMode.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 220)
+                    DiffModePicker(mode: $diffMode)
+                        .frame(maxWidth: 260)
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {

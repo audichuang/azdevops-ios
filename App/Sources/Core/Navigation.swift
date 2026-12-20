@@ -82,6 +82,12 @@ final class AppRouter {
     var pendingPullRequestToOpen: PullRequest?
     /// Most recently created PR so its number and reopen entry stay reachable even if the user returns to Code.
     var lastCreatedPullRequest: PullRequest?
+    /// Depth counter of active compact diff readers so the bottom project accessory hides cleanly while reading code.
+    private var diffReaderDepth = 0
+    var isReadingDiff: Bool { diffReaderDepth > 0 }
+
+    func enterDiffReader() { diffReaderDepth += 1 }
+    func exitDiffReader() { diffReaderDepth = max(0, diffReaderDepth - 1) }
 
     func publishPRMutation(_ kind: PullRequestMutation.Kind) {
         prMutationSequence += 1

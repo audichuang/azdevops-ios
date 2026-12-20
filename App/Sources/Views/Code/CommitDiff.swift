@@ -35,13 +35,66 @@ enum CommitDiffBlobResolver {
 struct CommitDiff: View {
     let browser: CodeBrowser
     let change: ChangeEntry
+    @Environment(AppRouter.self) private var router
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
     @State private var scrollAnchor: DiffScrollAnchor?
+    @State private var isFullScreen = false
+    @State private var fullScreenExitCount = 0
 
     var body: some View {
-        CommitDiffPane(browser: browser, change: change, diffMode: $diffMode, scrollAnchor: $scrollAnchor)
-            .navigationTitle(change.fileName.isEmpty ? "檔案差異" : change.fileName)
-            .navigationBarTitleDisplayMode(.inline)
+        CommitDiffPane(
+            browser: browser,
+            change: change,
+            diffMode: $diffMode,
+            scrollAnchor: $scrollAnchor,
+            isAnchorTrackingEnabled: !isFullScreen,
+            anchorRestoreTrigger: fullScreenExitCount
+        )
+        .navigationTitle(change.fileName.isEmpty ? "檔案差異" : change.fileName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isFullScreen = true
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("全螢幕檢視")
+            }
+        }
+        .onAppear { router.enterDiffReader() }
+        .onDisappear { router.exitDiffReader() }
+        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+            fullScreenExitCount += 1
+        }) {
+            NavigationStack {
+                CommitDiffPane(
+                    browser: browser,
+                    change: change,
+                    diffMode: $diffMode,
+                    scrollAnchor: $scrollAnchor,
+                    showHeaderBar: true,
+                    showModePickerInHeader: false
+                )
+                .navigationTitle(change.fileName.isEmpty ? "檔案差異" : change.fileName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { isFullScreen = false } label: {
+                            Label("結束全螢幕", systemImage: "arrow.down.right.and.arrow.up.left")
+                        }
+                        .keyboardShortcut(.escape, modifiers: [])
+                    }
+                    ToolbarItem(placement: .principal) {
+                        DiffModePicker(mode: $diffMode)
+                            .frame(maxWidth: 260)
+                    }
+                }
+            }
+        }
     }
 }
 

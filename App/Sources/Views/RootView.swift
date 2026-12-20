@@ -67,6 +67,6 @@ struct CompactTabs: View {
             SwiftUI.Tab("搜尋", systemImage: "magnifyingglass", value: CompactTab.search, role: .search) { SearchScreen() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory { ProjectSwitcherPill() }
+        .tabViewBottomAccessory(isEnabled: !router.isReadingDiff) { ProjectSwitcherPill() }
     }
 }

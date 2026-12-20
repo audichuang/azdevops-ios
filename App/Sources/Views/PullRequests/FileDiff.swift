@@ -332,13 +332,8 @@ struct PRFullScreenDiffCover: View {
                 }
 
                 ToolbarItem(placement: .principal) {
-                    Picker("檢視模式", selection: $diffMode) {
-                        ForEach(DiffDisplayMode.allCases) { m in
-                            Text(m.rawValue).tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 220)
+                    DiffModePicker(mode: $diffMode)
+                        .frame(maxWidth: 260)
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -481,9 +476,12 @@ struct PRFileDiffScreen: View {
     @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
     @State private var currentPath: String
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
+    @State private var isFullScreen = false
+    @State private var fullScreenExitCount = 0
 
     init(
         model: PullRequestDetailModel,
@@ -514,6 +512,8 @@ struct PRFileDiffScreen: View {
                         get: { scrollAnchors[change.displayPath] },
                         set: { scrollAnchors[change.displayPath] = $0 }
                     ),
+                    isAnchorTrackingEnabled: !isFullScreen,
+                    anchorRestoreTrigger: fullScreenExitCount,
                     showHeaderBar: true,
                     showModePickerInHeader: true
                 ) {
@@ -526,44 +526,24 @@ struct PRFileDiffScreen: View {
         }
         .navigationTitle(currentChange?.fileName ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if model.pr.status == "active" {
-                    Button {
-                        showSubmitReview = true
-                    } label: {
-                        Label("送出審查", systemImage: "checkmark.seal")
-                    }
-                }
-
-                if let change = currentChange {
-                    let viewed = model.isViewed(change.displayPath)
-                    Button {
-                        model.toggleViewed(change.displayPath)
-                    } label: {
-                        Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(viewed ? Theme.voteApproved : .secondary)
-                    }
-                    .accessibilityLabel(viewed ? "已檢視" : "標記已檢視")
-                }
-
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    if let prev = navigator.previousPath { currentPath = prev }
+                    isFullScreen = true
                 } label: {
-                    Image(systemName: "chevron.up")
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .disabled(!navigator.canGoPrevious)
-                .accessibilityLabel("上一個檔案")
-
-                Button {
-                    if let next = navigator.nextPath { currentPath = next }
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .disabled(!navigator.canGoNext)
-                .accessibilityLabel("下一個檔案")
+                .accessibilityLabel("全螢幕檢視")
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            compactBottomBar
+        }
+        .onAppear { router.enterDiffReader() }
+        .onDisappear { router.exitDiffReader() }
         .sheet(item: $composer) { target in
             CommentComposer(target: target, pr: model.pr) {
                 if let c = session.client { await model.load(c) }
@@ -572,6 +552,98 @@ struct PRFileDiffScreen: View {
         .sheet(isPresented: $showSubmitReview) {
             SubmitReviewSheet(model: model)
         }
+        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+            fullScreenExitCount += 1
+        }) {
+            PRFullScreenDiffCover(
+                model: model,
+                selectedFilePath: Binding(
+                    get: { currentPath },
+                    set: { if let v = $0 { currentPath = v } }
+                ),
+                diffMode: $diffMode,
+                isPresented: $isFullScreen,
+                scrollAnchors: $scrollAnchors
+            )
+        }
+    }
+
+    private var compactBottomBar: some View {
+        HStack(spacing: 4) {
+            Button {
+                if let prev = navigator.previousPath { currentPath = prev }
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(navigator.canGoPrevious ? 1 : 0.35)
+            .disabled(!navigator.canGoPrevious)
+            .accessibilityLabel("上一個檔案")
+
+            if let pos = navigator.positionLabel {
+                Text(pos)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .accessibilityLabel(navigator.positionAccessibilityLabel ?? pos)
+            }
+
+            Button {
+                if let next = navigator.nextPath { currentPath = next }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(navigator.canGoNext ? 1 : 0.35)
+            .disabled(!navigator.canGoNext)
+            .accessibilityLabel("下一個檔案")
+
+            if let change = currentChange {
+                let viewed = model.isViewed(change.displayPath)
+                Button {
+                    model.toggleViewed(change.displayPath)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
+                        Text("已檢視")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(viewed ? Theme.voteApproved : .secondary)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(viewed ? "已檢視，點擊取消" : "標記為已檢視")
+            }
+
+            Spacer(minLength: 4)
+
+            if model.pr.status == "active" {
+                Button {
+                    showSubmitReview = true
+                } label: {
+                    Label("送出審查", systemImage: "checkmark.seal")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityLabel("送出審查")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
