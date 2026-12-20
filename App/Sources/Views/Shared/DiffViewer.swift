@@ -752,6 +752,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
     private struct RestoreKey: Equatable {
         let mode: DiffDisplayMode
         let docReady: Bool
+        let wordWrap: Bool
         let trigger: Int
     }
 
@@ -794,6 +795,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     .frame(width: contentWidth, alignment: .leading)
                     .font(.system(size: codeFontSize, design: .monospaced))
                 }
+                .id("inline-scroll-\(wordWrap)")
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIds in
                     guard isAnchorTrackingEnabled, !isRestoringScroll, !visibleIds.isEmpty else { return }
                     let visibleSet = Set(visibleIds)
@@ -813,7 +815,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         }
                     }
                 }
-                .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                .task(id: RestoreKey(mode: effectiveMode, docReady: true, wordWrap: wordWrap, trigger: anchorRestoreTrigger)) {
                     await restoreInlineScroll(doc: doc, proxy: proxy)
                 }
             }
@@ -1075,7 +1077,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                             }
                         }
                     }
-                    .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                    .task(id: RestoreKey(mode: effectiveMode, docReady: true, wordWrap: wordWrap, trigger: anchorRestoreTrigger)) {
                         await restoreSplitScroll(doc: doc, proxy: proxy)
                     }
                 }
@@ -1332,6 +1334,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     .frame(width: contentWidth, alignment: .leading)
                     .font(.system(size: codeFontSize, design: .monospaced))
                 }
+                .id("full-scroll-\(wordWrap)")
                 .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIds in
                     guard isAnchorTrackingEnabled, !isRestoringScroll, let topLine = visibleIds.min() else { return }
                     let next = doc.isDeletedFilePreview
@@ -1339,7 +1342,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         : DiffScrollAnchor(newLine: topLine, oldLine: nil)
                     if scrollAnchor != next { scrollAnchor = next }
                 }
-                .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                .task(id: RestoreKey(mode: effectiveMode, docReady: true, wordWrap: wordWrap, trigger: anchorRestoreTrigger)) {
                     await restoreFullScroll(doc: doc, proxy: proxy)
                 }
             }
