@@ -63,14 +63,34 @@ struct ChecksCard: View {
 
 struct ThreadView: View {
     let thread: PRThread
-    let model: PullRequestDetailModel
+    var showFileBadge: Bool = true
     let onReply: () -> Void
-    @Environment(Session.self) private var session
+    let onSetStatus: (ThreadStatus) async -> Void
+
+    init(thread: PRThread, showFileBadge: Bool = true, onReply: @escaping () -> Void, onSetStatus: @escaping (ThreadStatus) async -> Void) {
+        self.thread = thread
+        self.showFileBadge = showFileBadge
+        self.onReply = onReply
+        self.onSetStatus = onSetStatus
+    }
+
+    init(thread: PRThread, model: PullRequestDetailModel, session: Session, showFileBadge: Bool = true, onReply: @escaping () -> Void) {
+        self.thread = thread
+        self.showFileBadge = showFileBadge
+        self.onReply = onReply
+        self.onSetStatus = { status in
+            guard let client = session.client else { return }
+            await model.perform(client) { try await client.setThreadStatus(model.pr, thread: thread.id, status: status) }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let path = thread.threadContext?.filePath {
-                Label((path.split(separator: "/").last.map(String.init) ?? path) + (thread.threadContext?.rightFileStart.map { "  第 \($0.line) 行" } ?? ""), systemImage: "doc.text")
+            if showFileBadge, let path = thread.threadContext?.filePath {
+                let lineSuffix = thread.threadContext?.rightFileStart.map { "  第 \($0.line) 行" }
+                    ?? thread.threadContext?.leftFileStart.map { "  舊版第 \($0.line) 行" }
+                    ?? ""
+                Label((path.split(separator: "/").last.map(String.init) ?? path) + lineSuffix, systemImage: "doc.text")
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
             ForEach(thread.comments.filter { $0.commentType == "text" && $0.isDeleted != true }) { c in
@@ -91,18 +111,13 @@ struct ThreadView: View {
                 Spacer()
                 Menu {
                     ForEach([ThreadStatus.active, .pending, .fixed, .wontFix, .byDesign, .closed], id: \.self) { s in
-                        Button(s.label) { Task { await set(s) } }
+                        Button(s.label) { Task { await onSetStatus(s) } }
                     }
                 } label: { Pill(text: thread.threadStatus.label, systemImage: thread.threadStatus.symbol, tint: thread.threadStatus.tint) }
             }
         }
         .padding(12)
         .background(.fill.quinary, in: .rect(cornerRadius: 14))
-    }
-
-    private func set(_ s: ThreadStatus) async {
-        guard let client = session.client else { return }
-        await model.perform(client) { try await client.setThreadStatus(model.pr, thread: thread.id, status: s) }
     }
 }
 

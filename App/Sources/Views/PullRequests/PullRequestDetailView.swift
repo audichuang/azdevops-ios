@@ -5,14 +5,113 @@ struct PullRequestDetailView: View {
     enum Section: String, CaseIterable, Identifiable { case overview = "概覽", files = "檔案", commits = "Commits"; var id: String { rawValue } }
 
     @Environment(Session.self) private var session
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var model: PullRequestDetailModel
-    @State private var section: Section = .overview
+    @State private var section: Section
+    @State private var selectedFilePath: String?
+    @State private var pushedFilePath: String?
+    @State private var diffMode: DiffDisplayMode
+    @State private var isFullScreen = false
+    @State private var appliedLaunchHooks = false
     @State private var composer: CommentTarget?
     @State private var showComplete = false
 
-    init(pullRequest: PullRequest) { _model = State(initialValue: PullRequestDetailModel(pr: pullRequest)) }
+    init(pullRequest: PullRequest) {
+        let launch = PRLaunchConfig.current
+        _model = State(initialValue: PullRequestDetailModel(pr: pullRequest))
+        let initialSection: Section = switch launch.prTab {
+        case .files: .files
+        case .commits: .commits
+        case .overview, .none: .overview
+        }
+        _section = State(initialValue: initialSection)
+        _diffMode = State(initialValue: launch.diffMode ?? .inline)
+    }
+
+    private var isRegularFilesWorkspace: Bool {
+        horizontalSizeClass == .regular && section == .files
+    }
 
     var body: some View {
+        Group {
+            if isRegularFilesWorkspace {
+                regularFilesLayout
+            } else {
+                scrollableDetailLayout
+            }
+        }
+        .navigationTitle("!\(model.pr.id)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }
+        .navigationDestination(item: $pushedFilePath) { filePath in
+            PRFileDiffScreen(model: model, initialPath: filePath, diffMode: $diffMode)
+        }
+        .task { await reload() }
+        .onChange(of: model.loading) { _, isLoading in
+            if !isLoading { applyLaunchHooksIfNeeded() }
+        }
+        .sheet(item: $composer) { target in
+            CommentComposer(target: target, pr: model.pr) { await reload() }
+        }
+        .sheet(isPresented: $showComplete) { CompletePullRequestSheet(model: model) }
+        .alert("操作失敗", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
+            Button("好") {}
+        } message: { Text(model.actionError ?? "") }
+    }
+
+    // MARK: - Layouts
+
+    private var regularFilesLayout: some View {
+        VStack(spacing: 0) {
+            compactFilesHeader
+            Divider()
+            if let error = model.error {
+                ErrorBanner(error: error) { Task { await reload() } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                PRFilesWorkspaceView(
+                    model: model,
+                    selectedFilePath: $selectedFilePath,
+                    diffMode: $diffMode,
+                    isFullScreen: $isFullScreen
+                )
+            }
+        }
+    }
+
+    private var compactFilesHeader: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    statusPill
+                    Text(model.pr.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    BranchChip(name: model.pr.sourceBranch)
+                    Image(systemName: "arrow.right")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    BranchChip(name: model.pr.targetBranch)
+                }
+            }
+            Spacer(minLength: 12)
+            Picker("區段", selection: $section) {
+                ForEach(Section.allCases) { s in Text(label(s)).tag(s) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 320)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private var scrollableDetailLayout: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
@@ -26,7 +125,10 @@ struct PullRequestDetailView: View {
                 else {
                     switch section {
                     case .overview: overview
-                    case .files: PullRequestFilesList(model: model)
+                    case .files:
+                        PRFilesCompactListView(model: model) { filePath in
+                            pushedFilePath = filePath
+                        }
                     case .commits: commits
                     }
                 }
@@ -37,24 +139,32 @@ struct PullRequestDetailView: View {
         }
         // Screenshot/automation hook: -scrollBottom
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
-        .navigationTitle("!\(model.pr.id)")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbar }
         .refreshable { await reload() }
-        .task { await reload() }
-        .sheet(item: $composer) { target in
-            CommentComposer(target: target, pr: model.pr) { await reload() }
+    }
+
+    private func applyLaunchHooksIfNeeded() {
+        guard !appliedLaunchHooks else { return }
+        appliedLaunchHooks = true
+        let launch = PRLaunchConfig.current
+        guard section == .files, !model.orderedFiles.isEmpty else { return }
+
+        let matchedPath = launch.openFile.flatMap { PRFileNavigator.matchPath($0, in: model.orderedFiles) }
+        if horizontalSizeClass == .regular {
+            selectedFilePath = matchedPath ?? model.orderedFiles.first?.displayPath
+            if launch.fullScreen {
+                isFullScreen = true
+            }
+        } else if let matchedPath {
+            pushedFilePath = matchedPath
+        } else if launch.diffMode != nil || launch.fullScreen {
+            pushedFilePath = model.orderedFiles.first?.displayPath
         }
-        .sheet(isPresented: $showComplete) { CompletePullRequestSheet(model: model) }
-        .alert("操作失敗", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
-            Button("好") {}
-        } message: { Text(model.actionError ?? "") }
     }
 
     private func label(_ s: Section) -> String {
         switch s {
         case .overview: s.rawValue
-        case .files: model.changes.isEmpty ? s.rawValue : "\(s.rawValue) \(model.changes.count)"
+        case .files: model.orderedFiles.isEmpty ? s.rawValue : "\(s.rawValue) \(model.orderedFiles.count)"
         case .commits: s.rawValue
         }
     }
@@ -111,7 +221,7 @@ struct PullRequestDetailView: View {
                 if model.discussion.isEmpty { Text("還沒有留言").foregroundStyle(.secondary) }
                 VStack(spacing: 14) {
                     ForEach(model.discussion) { thread in
-                        ThreadView(thread: thread, model: model) { composer = .reply(thread: thread.id, parent: thread.comments.first?.id ?? 0) }
+                        ThreadView(thread: thread, model: model, session: session) { composer = .reply(thread: thread.id, parent: thread.comments.first?.id ?? 0) }
                     }
                 }
                 Button { composer = .newThread } label: { Label("新增留言", systemImage: "plus.bubble") }

@@ -5,11 +5,12 @@ struct PullRequestsScreen: View {
     enum Scope: String, CaseIterable, Identifiable { case reviewing = "待我審", mine = "我建立的", all = "全部"; var id: String { rawValue } }
 
     @Environment(Session.self) private var session
-    @State private var scope: Scope = .reviewing
+    @State private var scope: Scope = PRLaunchConfig.current.openPRId != nil ? .all : .reviewing
     @State private var status: PullRequestStatusFilter = .active
     @State private var search = ""
     @State private var state: Loadable<[PullRequest]> = .loading
     @State private var selection: PullRequest?
+    @State private var detailPath = NavigationPath()
 
     var body: some View {
         NavigationSplitView {
@@ -24,8 +25,13 @@ struct PullRequestsScreen: View {
                         .padding(.horizontal).padding(.bottom, 6)
                 }
         } detail: {
-            if let selection { PullRequestDetailView(pullRequest: selection).id(selection.id) }
-            else { ContentUnavailableView("選一個 Pull Request", systemImage: "arrow.triangle.pull") }
+            NavigationStack(path: $detailPath) {
+                if let selection { PullRequestDetailView(pullRequest: selection).id(selection.id) }
+                else { ContentUnavailableView("選一個 Pull Request", systemImage: "arrow.triangle.pull") }
+            }
+        }
+        .onChange(of: selection?.id) { _, _ in
+            detailPath = NavigationPath()
         }
         .task(id: TaskKey(scope: scope, status: status, projects: session.visibleProjects.map(\.id), me: session.myIdentityId)) { await load() }
     }
