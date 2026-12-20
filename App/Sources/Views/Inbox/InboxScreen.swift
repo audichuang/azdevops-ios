@@ -4,6 +4,7 @@ import AzDevOpsKit
 /// 收件匣: a computed list of what needs the user, across projects.
 struct InboxScreen: View {
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
     @State private var model = InboxModel()
     @State private var actionError: String?
 
@@ -17,6 +18,11 @@ struct InboxScreen: View {
                 .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
         }
         .task(id: session.myIdentityId) { await reload() }
+        .onChange(of: router.latestPRMutation) { _, mutation in
+            guard let mutation else { return }
+            model.applyMutation(mutation, me: session.myIdentityId)
+            Task { await reload() }
+        }
         .alert("操作失敗", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("好") {}
         } message: { Text(actionError ?? "") }
@@ -74,9 +80,13 @@ struct InboxScreen: View {
     }
 
     private func approve(_ pr: PullRequest) async {
+        if session.isDemo { actionError = "示範資料不會送出變更。"; return }
         guard let client = session.client, let me = session.myIdentityId else { return }
-        do { try await client.vote(pr, reviewerId: me, vote: .approved); await reload() }
-        catch { actionError = error.localizedDescription }
+        do {
+            try await client.vote(pr, reviewerId: me, vote: .approved)
+            router.publishPRMutation(.voted(prId: pr.id, repositoryId: pr.repository.id, reviewerId: me, vote: .approved))
+            await reload()
+        } catch { actionError = error.localizedDescription }
     }
 }
 

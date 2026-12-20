@@ -7,6 +7,7 @@ struct PullRequestsScreen: View {
     /// iPad: the sidebar picks the scope. iPhone: nil, and a segmented control in the screen does.
     var fixedScope: Scope? = nil
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
     @State private var pickedScope: Scope = PRLaunchConfig.current.openPRId != nil ? .all : .reviewing
     @State private var status: PullRequestStatusFilter = .active
     @State private var search = ""
@@ -35,6 +36,13 @@ struct PullRequestsScreen: View {
         }
         .onAppear { consumePendingPullRequest() }
         .onChange(of: session.pendingPullRequest?.id) { _, _ in consumePendingPullRequest() }
+        .onChange(of: router.latestPRMutation) { _, mutation in
+            guard let mutation else { return }
+            if case let .loaded(prs) = state {
+                state = .loaded(Self.applying(mutation, to: prs, status: status, scope: scope, me: session.myIdentityId))
+            }
+            Task { await load() }
+        }
         .task(id: TaskKey(scope: scope, status: status, projects: session.visibleProjects.map(\.id), me: session.myIdentityId, refreshToken: session.pullRequestsRefreshToken)) { await load() }
     }
 
@@ -90,6 +98,39 @@ struct PullRequestsScreen: View {
                     Text("全部").tag(PullRequestStatusFilter.all)
                 }
             } label: { Label("狀態", systemImage: "line.3.horizontal.decrease") }
+        }
+    }
+
+    nonisolated static func applying(
+        _ mutation: PullRequestMutation,
+        to prs: [PullRequest],
+        status: PullRequestStatusFilter,
+        scope: Scope,
+        me: String?
+    ) -> [PullRequest] {
+        switch mutation.kind {
+        case .voted:
+            return prs
+        case let .updated(updated):
+            var next = prs
+            let samePR: (PullRequest) -> Bool = { $0.id == updated.id && $0.repository.id == updated.repository.id }
+            let statusMatches = status == .all || updated.status == status.rawValue
+            let scopeMatches: Bool = switch scope {
+            case .all: true
+            case .mine: me != nil && updated.createdBy.id == me
+            case .reviewing: me != nil && (updated.reviewers ?? []).contains { $0.id == me }
+            }
+            if statusMatches && scopeMatches {
+                if let idx = next.firstIndex(where: samePR) {
+                    next[idx] = updated
+                } else {
+                    next.append(updated)
+                    next.sort { $0.creationDate > $1.creationDate }
+                }
+            } else {
+                next.removeAll(where: samePR)
+            }
+            return next
         }
     }
 

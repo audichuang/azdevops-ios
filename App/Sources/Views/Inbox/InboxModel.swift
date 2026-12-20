@@ -81,11 +81,43 @@ final class InboxModel {
         item.fields["System.ChangedDate"]?.string.flatMap(AzureJSONDate.parse) ?? .distantPast
     }
 
+    // MARK: Immediate local updates
+
+    /// Applies a PR write mutation immediately so returning to the inbox reflects the new vote/status before network reload finishes.
+    func applyMutation(_ mutation: PullRequestMutation, me: String?) {
+        switch mutation.kind {
+        case let .voted(prId, repoId, reviewerId, vote):
+            if let me, reviewerId == me, vote != .none {
+                awaitingReview.removeAll { $0.id == prId && $0.repository.id == repoId }
+            }
+        case let .updated(pr):
+            let samePR: (PullRequest) -> Bool = { $0.id == pr.id && $0.repository.id == pr.repository.id }
+            let stillAwaiting = me.map { !Self.awaitingMyReview([pr], me: $0).isEmpty } ?? false
+            if stillAwaiting {
+                if let idx = awaitingReview.firstIndex(where: samePR) {
+                    awaitingReview[idx] = pr
+                } else {
+                    awaitingReview.append(pr)
+                    awaitingReview.sort { $0.creationDate < $1.creationDate }
+                }
+            } else {
+                awaitingReview.removeAll(where: samePR)
+            }
+
+            if pr.status != "active" || pr.isDraft == true {
+                myPRs.removeAll { samePR($0.pr) }
+            } else if let idx = myPRs.firstIndex(where: { samePR($0.pr) }) {
+                let existing = myPRs[idx]
+                myPRs[idx] = MyPRStatus(pr: pr, reasons: existing.reasons, readyToComplete: existing.readyToComplete)
+            }
+        }
+    }
+
     // MARK: Loading
 
     func load(client: AzureClient, me: String?, projects: [String?]) async {
         guard let me else { state = .loaded(()); return }
-        if awaitingReview.isEmpty && myPRs.isEmpty && assigned.isEmpty { state = .loading }
+        if state.value == nil { state = .loading }
         do {
             async let reviewing = Self.fetch(client, projects, reviewer: me, creator: nil)
             async let mine = Self.fetch(client, projects, reviewer: nil, creator: me)

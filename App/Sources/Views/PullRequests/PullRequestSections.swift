@@ -133,6 +133,7 @@ extension ThreadStatus {
 struct CompletePullRequestSheet: View {
     let model: PullRequestDetailModel
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var strategy: MergeStrategy = .squash
     @State private var message = ""
@@ -179,7 +180,11 @@ struct CompletePullRequestSheet: View {
         guard let client = session.client, let commit = model.latestIteration?.sourceRefCommit?.commitId else { return }
         busy = true
         let options = CompletionOptions(deleteSourceBranch: deleteBranch, mergeCommitMessage: message, mergeStrategy: strategy, transitionWorkItems: transition)
-        await model.perform(client) { _ = try await client.complete(model.pr, lastSourceCommit: commit, options: options) }
+        if let updated = await model.performPRUpdate(client, { try await client.complete(model.pr, lastSourceCommit: commit, options: options) }, onImmediateUpdate: { pr in
+            router.publishPRMutation(.updated(pr))
+        }) {
+            router.publishPRMutation(.updated(updated))
+        }
         busy = false
         if model.actionError == nil { dismiss() }
     }

@@ -346,4 +346,24 @@ final class PullRequestDetailModel {
             actionError = error.localizedDescription
         }
     }
+
+    @discardableResult
+    func performPRUpdate(_ client: AzureClient, _ action: @escaping () async throws -> PullRequest, onImmediateUpdate: ((PullRequest) -> Void)? = nil) async -> PullRequest? {
+        actionError = nil
+        if client.organization == DemoTransport.organization { actionError = "示範資料不會送出變更。"; return nil }
+        do {
+            let updated = try await action()
+            self.pr = updated
+            onImmediateUpdate?(updated)
+            await load(client)
+            return self.pr
+        } catch let e as APIError where e.typeKey == "GitPullRequestStaleException" {
+            await load(client)
+            actionError = "Pull Request 已被別人更新，已重新整理，請再操作一次。"
+            return nil
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
 }

@@ -5,6 +5,7 @@ struct PullRequestDetailView: View {
     enum Section: String, CaseIterable, Identifiable { case overview = "概覽", files = "檔案", commits = "提交紀錄"; var id: String { rawValue } }
 
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var model: PullRequestDetailModel
     @State private var section: Section
@@ -329,21 +330,35 @@ struct PullRequestDetailView: View {
 
     private func cast(_ vote: Vote) async {
         guard let client = session.client, let me = session.myIdentityId else { return }
-        await model.perform(client) { try await client.vote(model.pr, reviewerId: me, vote: vote) }
+        let prId = model.pr.id
+        let repoId = model.pr.repository.id
+        await model.perform(client) {
+            try await client.vote(model.pr, reviewerId: me, vote: vote)
+            router.publishPRMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: me, vote: vote))
+        }
+        if model.actionError == nil {
+            router.publishPRMutation(.updated(model.pr))
+        }
     }
 
     private func setDraft(_ draft: Bool) async {
         guard let client = session.client else { return }
         var u = AzureClient.PullRequestUpdate(); u.isDraft = draft
-        await model.perform(client) { try await client.updatePullRequest(model.pr, u) }
+        if let updated = await model.performPRUpdate(client, { try await client.updatePullRequest(model.pr, u) }, onImmediateUpdate: { pr in
+            router.publishPRMutation(.updated(pr))
+        }) {
+            router.publishPRMutation(.updated(updated))
+        }
     }
 
     /// Reactivating must not send isDraft (Azure returns 400).
     private func setStatus(_ status: String) async {
         guard let client = session.client else { return }
         var u = AzureClient.PullRequestUpdate(); u.status = status
-        await model.perform(client) { try await client.updatePullRequest(model.pr, u) }
-        if model.actionError == nil {
+        if let updated = await model.performPRUpdate(client, { try await client.updatePullRequest(model.pr, u) }, onImmediateUpdate: { pr in
+            router.publishPRMutation(.updated(pr))
+        }) {
+            router.publishPRMutation(.updated(updated))
             showAbandonFeedback = (status == "abandoned")
         }
     }

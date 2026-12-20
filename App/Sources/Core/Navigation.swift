@@ -53,6 +53,17 @@ extension SidebarItem {
     }
 }
 
+/// Lightweight event published whenever a PR write succeeds so lists update immediately.
+struct PullRequestMutation: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case updated(PullRequest)
+        case voted(prId: Int, repositoryId: String, reviewerId: String, vote: Vote)
+    }
+
+    let sequence: Int
+    let kind: Kind
+}
+
 /// Selection shared by the iPad sidebar and the iPhone tab bar, so a size-class change keeps the place.
 /// Launch hooks (-tab, -openPR, -openRepo, -openWorkItem, -openProject, -openCard, -openQuery, -openSprint) map to a selection here.
 @MainActor @Observable
@@ -64,6 +75,14 @@ final class AppRouter {
     var showProjects = false
     /// Repository name from -openRepo, resolved to an id once the sidebar has loaded the repositories.
     var pendingRepoName: String?
+    /// Latest PR mutation published after a successful vote, status, draft, or completion write.
+    var latestPRMutation: PullRequestMutation?
+    private var prMutationSequence = 0
+
+    func publishPRMutation(_ kind: PullRequestMutation.Kind) {
+        prMutationSequence += 1
+        latestPRMutation = PullRequestMutation(sequence: prMutationSequence, kind: kind)
+    }
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         func value(_ flag: String) -> String? {
