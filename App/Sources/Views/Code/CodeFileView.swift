@@ -90,7 +90,7 @@ struct FileContents: View {
                 switch file {
                 case let .text(text):
                     if text.isEmpty { ContentUnavailableView("空白檔案", systemImage: "doc") }
-                    else { RichTextView(text: text, sourceLanguage: item.markdown && !source ? nil : item.language) }
+                    else { RichTextView(text: text, sourceLanguage: item.markdown && !source ? nil : item.language, showsLoading: true) }
                 case let .image(image):
                     Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(item.name)
                 case let .unavailable(size):

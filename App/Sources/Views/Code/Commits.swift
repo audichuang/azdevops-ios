@@ -37,7 +37,7 @@ struct CommitList: View {
             if history.loading {
                 ProgressView().frame(maxWidth: .infinity)
             } else if let error = history.error {
-                ErrorBanner(error: error) { Task { await load() } }
+                ErrorBanner(error: error) { Task { await load(reset: !history.hasMore) } }
             } else if history.hasMore {
                 Button("載入更多提交") { Task { await load() } }
             }

@@ -9,17 +9,19 @@ struct RichTextView: View {
     var format: Format = .markdown
     var compact = false
     var sourceLanguage: String? = nil
+    var showsLoading = false
     /// Non-nil makes task-list checkboxes tappable; receives the 0-based source line and the new state.
     var onToggleTask: ((Int, Bool) -> Void)? = nil
 
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
-    @State private var height: CGFloat = 24
+    @State private var height: CGFloat = 0
     @State private var mentions: [String: String] = [:]
 
     var body: some View {
         RichTextWebView(payload: payload, height: $height, onLink: handle, onToggleTask: onToggleTask, fetch: fetch)
-            .frame(height: height)
+            .frame(height: height == 0 ? 24 : height)
+            .overlay { if showsLoading && height == 0 { ProgressView() } }
             .task(id: text) { if sourceLanguage == nil { mentions = await session.mentionNames(in: [text]) } }
             .accessibilityElement(children: .contain)
     }

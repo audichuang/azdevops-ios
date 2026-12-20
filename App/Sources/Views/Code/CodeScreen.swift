@@ -5,6 +5,7 @@ struct CodeScreen: View {
     @Environment(Session.self) private var session
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var repositories: Loadable<[CodeRepository]> = .loading
+    @State private var refreshError: Error?
     @State private var search = ""
     @State private var browser: CodeBrowser?
     @State private var path: [CodeRoute] = []
@@ -90,6 +91,9 @@ struct CodeScreen: View {
 
     private var list: some View {
         List {
+            if let error = refreshError {
+                Text(error.localizedDescription).font(.footnote).foregroundStyle(.red)
+            }
             ForEach(groups, id: \.0.id) { project, repos in
                 Section(project.name) {
                     ForEach(repos) { repo in
@@ -126,10 +130,13 @@ struct CodeScreen: View {
         do {
             let all = try await client.repositories()
             guard !Task.isCancelled else { return }
+            refreshError = nil
             repositories = .loaded(all)
             reconcile()
         } catch {
-            if !Task.isCancelled { repositories = .failed(error) }
+            guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
+            if repositories.value == nil { repositories = .failed(error) }
+            else { refreshError = error }
         }
     }
 
@@ -166,6 +173,8 @@ struct CodeScreen: View {
 
 private struct RepositoryRow: View {
     let repo: CodeRepository
+    @Environment(Session.self) private var session
+    @State private var latestCommit: Date?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -180,12 +189,22 @@ private struct RepositoryRow: View {
                     if let bytes = repo.size { Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                if let date = repo.lastUpdateTime { Text(date.relative).font(.caption).foregroundStyle(.secondary) }
+                if let date = repo.lastUpdateTime {
+                    Text("更新於 \(date.relative)").font(.caption).foregroundStyle(.secondary)
+                } else if let latestCommit {
+                    Text("最新提交 · \(latestCommit.relative)").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 5)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+        .task(id: repo) {
+            // The project timestamp in the repositories response belongs to the whole project.
+            guard repo.lastUpdateTime == nil, let client = session.client else { return }
+            let last = try? await client.latestDefaultCommit(in: repo)
+            if !Task.isCancelled { latestCommit = last?.committer?.date }
+        }
     }
 }

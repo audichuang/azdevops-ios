@@ -52,6 +52,10 @@ struct CodeBrowserTests {
         model.choose(tag)
         #expect(model.folder == "/" && model.requestedPath == nil)
         #expect(model.current?.isTag == true)
+        let rows = try await demo.directory(repository: repo.id, path: "/", ref: tag)
+        model.preview = CodeFolder(rows).readme
+        model.choose(tag)
+        #expect(model.preview?.name == "README.md")
         #expect(repo.link(path: "/README.md", ref: tag).absoluteString.contains("version=GTv2.3"))
         for deleting in [true, false] {
             #expect(await model.updateBranch(name: "tmp", commit: tag.objectId, deleting: deleting) == "示範資料不會送出變更。")

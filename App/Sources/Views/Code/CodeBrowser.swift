@@ -108,9 +108,9 @@ final class CodeBrowser {
     }
 
     func choose(_ ref: GitRef) {
+        if ref != current || folder != "/" { preview = nil }
         selection = ref.name
         folder = "/"
-        preview = nil
         requestedPath = nil
     }
 
