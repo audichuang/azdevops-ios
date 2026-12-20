@@ -181,7 +181,7 @@ private struct SidebarInlineFileTree: View {
 
             PRFilesTreeHeader(model: state.model)
         }
-        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 8))
+        .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
         .listRowSeparator(.hidden)
 
         if state.model.loadingChanges {
@@ -208,6 +208,7 @@ private struct SidebarInlineFileTree: View {
                         PRFolderRow(
                             name: name,
                             depth: depth,
+                            indentStep: 8,
                             fileCount: fileCount,
                             viewedCount: viewedCount,
                             isCollapsed: isCollapsed
@@ -222,6 +223,7 @@ private struct SidebarInlineFileTree: View {
                             change: change,
                             showFullPath: false,
                             depth: depth,
+                            indentStep: 8,
                             isSelected: state.selectedFilePath == change.displayPath,
                             isViewed: state.model.isViewed(change.displayPath),
                             commentCount: state.model.commentCount(for: change),
@@ -230,7 +232,7 @@ private struct SidebarInlineFileTree: View {
                         )
                     }
                 }
-                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 .listRowSeparator(.hidden)
             }
         }
@@ -266,7 +268,7 @@ private struct SidebarInlineFileTree: View {
                     isSelected: state.selectedChange == change,
                     onSelect: { state.selectedChange = change }
                 )
-                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 .listRowSeparator(.hidden)
             }
         }

@@ -962,6 +962,7 @@ struct PRFilesTreeHeader: View {
 struct PRFolderRow: View {
     let name: String
     let depth: Int
+    var indentStep: CGFloat = 14
     let fileCount: Int
     let viewedCount: Int
     let isCollapsed: Bool
@@ -987,7 +988,7 @@ struct PRFolderRow: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(viewedCount == fileCount && fileCount > 0 ? Theme.voteApproved : Color(.tertiaryLabel))
             }
-            .padding(.leading, CGFloat(depth) * 14 + 6)
+            .padding(.leading, CGFloat(depth) * indentStep + 6)
             .padding(.trailing, 8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())

@@ -10,6 +10,7 @@ struct ChangeFileRow: View {
     /// When false (inside a folder tree), shows only the file name and short rename origin.
     var showFullPath: Bool = true
     var depth: Int = 0
+    var indentStep: CGFloat = 14
     var isSelected: Bool = false
     var isViewed: Bool = false
     var commentCount: Int = 0
@@ -48,7 +49,7 @@ struct ChangeFileRow: View {
                     .contentShape(Rectangle())
             }
         }
-        .padding(.leading, CGFloat(depth) * 14)
+        .padding(.leading, CGFloat(depth) * indentStep)
         .frame(minHeight: 44)
         .background(
             isSelected
