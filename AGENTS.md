@@ -8,6 +8,9 @@ iPhone + iPad client for cloud Azure DevOps, PAT sign-in only. Rewrite of the Fl
 - Kit tests: `cd Packages/AzDevOpsKit && heavy -- swift test`. App tests: `xcodebuild test -scheme AzDevOps -only-testing:AzDevOpsTests` (wrap in `heavy --`).
 - UI changes are checked by driving the simulator: `axe` (describe-ui / tap / type / screenshot) plus the launch arguments below. Simulator names start with `AzDevOps-`; only use those.
 
+## Design
+- `DESIGN.md` describes the visual language (colour meaning, type, radii, components). Read it before changing how a screen looks.
+
 ## Launch arguments (App/Sources)
 - `-demo`: all data from `DemoTransport`, writes do nothing.
 - Live account without the login screen: `SIMCTL_CHILD_AZ_DEBUG_ORG=<org> SIMCTL_CHILD_AZ_DEBUG_PAT=<pat> xcrun simctl launch …`; never put the PAT in argv or a file.
