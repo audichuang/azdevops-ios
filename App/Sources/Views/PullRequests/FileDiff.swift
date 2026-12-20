@@ -120,15 +120,17 @@ struct PRFilesWorkspaceView: View {
                 showHeaderBar: true,
                 showModePickerInHeader: true
             ) {
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Button {
                         withAnimation(.snappy(duration: 0.2)) { showFileTree.toggle() }
                     } label: {
                         Image(systemName: "sidebar.left")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
                     .accessibilityLabel(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
                     .help(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
 
@@ -139,20 +141,24 @@ struct PRFilesWorkspaceView: View {
                             showSubmitReview = true
                         } label: {
                             Label("送出審查", systemImage: "checkmark.seal")
-                                .font(.caption.weight(.semibold))
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
                         .accessibilityLabel("送出審查")
                     }
                     Button {
                         isFullScreen = true
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.caption.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
                     .accessibilityLabel("全螢幕檢視")
                     .help("全螢幕檢視差異")
                 }
@@ -169,25 +175,30 @@ struct PRFilesWorkspaceView: View {
             model.toggleViewed(change.displayPath)
         } label: {
             Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
-                .font(.caption.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(viewed ? Theme.voteApproved : .secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(viewed ? Theme.voteApproved : .secondary)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .background((viewed ? Theme.voteApproved.opacity(0.14) : Color(.tertiarySystemFill)), in: .rect(cornerRadius: 10))
         .accessibilityLabel(viewed ? "已檢視，點擊取消" : "標記為已檢視")
         .help(viewed ? "已檢視" : "標記為已檢視")
     }
 
     private var prevNextControls: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             Button {
                 goPrevious()
             } label: {
                 Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+            .opacity(navigator.canGoPrevious ? 1 : 0.4)
             .disabled(!navigator.canGoPrevious)
             .keyboardShortcut(.upArrow, modifiers: .command)
             .accessibilityLabel("上一個檔案")
@@ -195,21 +206,25 @@ struct PRFilesWorkspaceView: View {
 
             if let pos = navigator.positionLabel {
                 Text(pos)
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 4)
+                    .accessibilityLabel(navigator.positionAccessibilityLabel ?? pos)
             }
 
             Button {
                 goNext()
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+            .opacity(navigator.canGoNext ? 1 : 0.4)
             .disabled(!navigator.canGoNext)
             .keyboardShortcut(.downArrow, modifiers: .command)
             .accessibilityLabel("下一個檔案")
@@ -332,6 +347,7 @@ private struct PRFullScreenDiffCover: View {
                         Text(pos)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .accessibilityLabel(navigator.positionAccessibilityLabel ?? pos)
                     }
 
                     Button {
@@ -783,8 +799,8 @@ private struct PRFolderRow: View {
             }
             .padding(.leading, CGFloat(depth) * 14 + 6)
             .padding(.trailing, 8)
-            .padding(.vertical, 6)
-            .contentShape(.rect)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

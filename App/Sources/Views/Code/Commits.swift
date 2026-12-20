@@ -157,15 +157,17 @@ struct CommitDetail: View {
                             change: activeChange,
                             diffMode: $diffMode
                         ) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 4) {
                                 Button {
                                     withAnimation(.snappy(duration: 0.2)) { showFileList.toggle() }
                                 } label: {
                                     Image(systemName: "sidebar.left")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.subheadline.weight(.semibold))
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(.plain)
+                                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
                                 .accessibilityLabel(showFileList ? "隱藏檔案清單" : "顯示檔案清單")
                                 .help(showFileList ? "隱藏檔案清單" : "顯示檔案清單")
 
@@ -175,10 +177,12 @@ struct CommitDetail: View {
                                     isFullScreen = true
                                 } label: {
                                     Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.subheadline.weight(.semibold))
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(.plain)
+                                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
                                 .accessibilityLabel("全螢幕檢視")
                                 .help("全螢幕檢視差異")
                             }
@@ -305,35 +309,42 @@ struct CommitDetail: View {
         let canPrev = (activeIndex ?? 0) > 0
         let canNext = activeIndex.map { $0 + 1 < changes.count } ?? false
 
-        return HStack(spacing: 2) {
+        return HStack(spacing: 4) {
             Button {
                 if let idx = activeIndex, idx > 0 { selectedChange = changes[idx - 1] }
             } label: {
                 Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+            .opacity(canPrev ? 1 : 0.4)
             .disabled(!canPrev)
             .accessibilityLabel("上一個檔案")
 
             if let idx = activeIndex, !changes.isEmpty {
                 Text("\(idx + 1)/\(changes.count)")
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 4)
+                    .accessibilityLabel("第 \(idx + 1) 個，共 \(changes.count) 個")
             }
 
             Button {
                 if let idx = activeIndex, idx + 1 < changes.count { selectedChange = changes[idx + 1] }
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+            .opacity(canNext ? 1 : 0.4)
             .disabled(!canNext)
             .accessibilityLabel("下一個檔案")
         }
@@ -415,6 +426,7 @@ private struct CommitFullScreenDiffCover: View {
                         Text("\(idx + 1)/\(changes.count)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .accessibilityLabel("第 \(idx + 1) 個，共 \(changes.count) 個")
                     }
 
                     Button {

@@ -18,12 +18,14 @@ struct ChangeFileRow: View {
     var onSelect: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             if let onToggleViewed {
                 Button(action: onToggleViewed) {
                     Image(systemName: isViewed ? "checkmark.circle.fill" : "circle")
-                        .font(.subheadline)
+                        .font(.body)
                         .foregroundStyle(isViewed ? Theme.voteApproved : Color(.tertiaryLabel))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isViewed ? "取消已檢視 \(change.fileName)" : "標記已檢視 \(change.fileName)")
@@ -32,15 +34,22 @@ struct ChangeFileRow: View {
             if let onSelect {
                 Button(action: onSelect) {
                     rowContent
+                        .padding(.leading, onToggleViewed == nil ? 8 : 2)
+                        .padding(.trailing, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else {
                 rowContent
+                    .padding(.leading, onToggleViewed == nil ? 8 : 2)
+                    .padding(.trailing, 10)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
         }
-        .padding(.leading, CGFloat(depth) * 14 + 8)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
+        .padding(.leading, CGFloat(depth) * 14)
+        .frame(minHeight: 44)
         .background(
             isSelected
                 ? AnyShapeStyle(Color.accentColor.opacity(0.14))

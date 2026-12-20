@@ -337,6 +337,11 @@ struct PRFileNavigator: Sendable {
         return "\(i + 1)/\(orderedFiles.count)"
     }
 
+    var positionAccessibilityLabel: String? {
+        guard let i = selectedIndex, !orderedFiles.isEmpty else { return nil }
+        return "第 \(i + 1) 個，共 \(orderedFiles.count) 個"
+    }
+
     /// Resolves a launch-arg `-openFile` path against the ordered PR files.
     static func matchPath(_ requested: String, in files: [ChangeEntry]) -> String? {
         let trimmed = requested.trimmingCharacters(in: .whitespacesAndNewlines)
