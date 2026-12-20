@@ -9,6 +9,7 @@ struct CodeScreen: View {
     @State private var browser: CodeBrowser?
     @State private var path: [CodeRoute] = []
     @State private var opened = false
+    @Environment(AppRouter.self) private var router
 
     /// Folders and files always push; on iPad the sidebar replaces the repository list (see RepoScreen).
     private let wide = false
@@ -26,6 +27,7 @@ struct CodeScreen: View {
         .task(id: session.organization) { await load() }
         .task(id: browser.map(ObjectIdentifier.init)) { await browser?.reload() }
         .onChange(of: projects, initial: true) { _, _ in reconcile() }
+        .onChange(of: router.pendingRepoName) { _, _ in reconcile() }
     }
 
     @ViewBuilder private func destination(_ route: CodeRoute, _ browser: CodeBrowser) -> some View {
@@ -99,6 +101,12 @@ struct CodeScreen: View {
         if let browser, !visible.contains(where: { $0.id == browser.repo.id }) {
             self.browser = nil
             path = []
+        }
+        if let name = router.pendingRepoName, let repo = visible.first(where: { $0.name == name }) {
+            router.pendingRepoName = nil
+            opened = true
+            select(repo)
+            return
         }
         guard browser == nil, !visible.isEmpty else { return }
         let args = ProcessInfo.processInfo.arguments
