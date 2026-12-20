@@ -16,6 +16,7 @@ struct RootView: View {
 
 struct MainTabs: View {
     enum Tab: Hashable { case pullRequests, boards, workItems, code, projects, settings }
+    @Environment(Session.self) private var session
     @State private var tab: Tab = Self.initialTab
 
     private static var initialTab: Tab {
@@ -43,5 +44,8 @@ struct MainTabs: View {
             SwiftUI.Tab("設定", systemImage: "gearshape", value: Tab.settings) { SettingsScreen() }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: session.pendingPullRequest?.id) { _, newId in
+            if newId != nil { tab = .pullRequests }
+        }
     }
 }

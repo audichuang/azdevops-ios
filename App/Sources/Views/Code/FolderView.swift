@@ -6,7 +6,10 @@ struct FolderView: View {
     let folder: String
     let wide: Bool
     @Binding var path: [CodeRoute]
+    @Environment(Session.self) private var session
     @State private var listing: Loadable<CodeFolder> = .loading
+    @State private var pullRequestSource: GitRef?
+    @State private var openedCreatePRHook = false
 
     private struct Location: Hashable {
         let folder: String
@@ -26,6 +29,34 @@ struct FolderView: View {
                 .font(.subheadline.weight(.medium))
                 .buttonStyle(.borderless)
                 .frame(minHeight: 32)
+                if let ref = browser.current,
+                   !ref.isTag,
+                   ref.name != browser.repo.defaultBranch,
+                   let ahead = browser.stats[ref.shortName]?.aheadCount,
+                   ahead > 0 {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("領先 \(browser.repo.defaultName ?? "預設分支") \(ahead) 個提交")
+                                .font(.subheadline.weight(.semibold))
+                            Text("可從此分支建立 PR 或草稿")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            pullRequestSource = ref
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.triangle.pull")
+                                Text("建立 PR")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
             if let error = browser.error, !browser.loaded {
                 ErrorBanner(error: error) { Task { await browser.reload() } }
@@ -74,6 +105,18 @@ struct FolderView: View {
             let old = browser.current
             await browser.reload()
             if let ref = browser.current, ref == old { await load(ref) }
+        }
+        .sheet(item: $pullRequestSource) { branch in
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
+                session.openPullRequest(pr)
+            }
+        }
+        .onChange(of: browser.current, initial: true) { _, ref in
+            guard !openedCreatePRHook,
+                  ProcessInfo.processInfo.arguments.contains("-openCreatePR"),
+                  let ref, !ref.isTag, ref.name != browser.repo.defaultBranch else { return }
+            openedCreatePRHook = true
+            pullRequestSource = ref
         }
     }
 

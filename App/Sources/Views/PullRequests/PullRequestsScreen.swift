@@ -33,10 +33,20 @@ struct PullRequestsScreen: View {
         .onChange(of: selection?.id) { _, _ in
             detailPath = NavigationPath()
         }
-        .task(id: TaskKey(scope: scope, status: status, projects: session.visibleProjects.map(\.id), me: session.myIdentityId)) { await load() }
+        .onAppear { consumePendingPullRequest() }
+        .onChange(of: session.pendingPullRequest?.id) { _, _ in consumePendingPullRequest() }
+        .task(id: TaskKey(scope: scope, status: status, projects: session.visibleProjects.map(\.id), me: session.myIdentityId, refreshToken: session.pullRequestsRefreshToken)) { await load() }
     }
 
-    struct TaskKey: Equatable { let scope: Scope; let status: PullRequestStatusFilter; let projects: [String]; let me: String? }
+    struct TaskKey: Equatable { let scope: Scope; let status: PullRequestStatusFilter; let projects: [String]; let me: String?; let refreshToken: Int }
+
+    private func consumePendingPullRequest() {
+        guard let pr = session.pendingPullRequest else { return }
+        session.pendingPullRequest = nil
+        if status != .active && status != .all { status = .active }
+        if scope == .reviewing { scope = .all }
+        selection = pr
+    }
 
     @ViewBuilder private var list: some View {
         switch state {
@@ -107,11 +117,15 @@ struct PullRequestsScreen: View {
             }
             var seen = Set<String>()
             let unique = lists.filter { seen.insert("\($0.repository.id)/\($0.id)").inserted }
-            state = .loaded(unique.sorted { $0.creationDate > $1.creationDate })
+            let sorted = unique.sorted { $0.creationDate > $1.creationDate }
+            state = .loaded(sorted)
+            if let current = selection, let refreshed = sorted.first(where: { $0.id == current.id }) {
+                selection = refreshed
+            }
             // Screenshot/automation hook: -openPR <id>
             let args = ProcessInfo.processInfo.arguments
             if selection == nil, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]) {
-                selection = unique.first { $0.id == id }
+                selection = sorted.first { $0.id == id }
             }
         } catch {
             if !(error is CancellationError) { state = .failed(error) }

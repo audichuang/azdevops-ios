@@ -156,15 +156,18 @@ struct CodeScreen: View {
         }
         if !opened, let name = argument("-openRepo"), let repo = visible.first(where: { $0.name == name }) {
             opened = true
-            select(repo, openPath: argument("-openPath"))
+            select(repo, openPath: argument("-openPath"), openBranch: argument("-openBranch"))
+        } else if !opened, let branch = argument("-openBranch") {
+            opened = true
+            select(first, openPath: argument("-openPath"), openBranch: branch)
         } else if wide {
             select(first, keepList: true)
         }
     }
 
-    private func select(_ repo: CodeRepository, openPath: String? = nil, keepList: Bool = false) {
+    private func select(_ repo: CodeRepository, openPath: String? = nil, openBranch: String? = nil, keepList: Bool = false) {
         guard let client = session.client else { return }
-        let model = CodeBrowser(repo: repo, client: client, openPath: openPath)
+        let model = CodeBrowser(repo: repo, client: client, openPath: openPath, openBranch: openBranch)
         browser = model
         path = wide ? [] : CodeFolder.ancestors(of: model.folder).map(CodeRoute.folder)
         if wide && !keepList { visibility = .doubleColumn }

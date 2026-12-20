@@ -54,8 +54,10 @@ struct BranchList: View {
     let browser: CodeBrowser
     @Binding var path: [CodeRoute]
     let wide: Bool
+    @Environment(Session.self) private var session
     @State private var search = ""
     @State private var source: BranchSource?
+    @State private var pullRequestSource: GitRef?
     @State private var removal: GitRef?
     @State private var deleting = false
     @State private var message: String?
@@ -90,6 +92,11 @@ struct BranchList: View {
             }
         }
         .sheet(item: $source) { CreateBranch(browser: browser, source: $0) }
+        .sheet(item: $pullRequestSource) { branch in
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
+                session.openPullRequest(pr)
+            }
+        }
         .disabled(deleting)
         .overlay { if deleting { ProgressView("正在刪除分支") } }
         .alert("無法刪除分支", isPresented: .init(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -131,6 +138,9 @@ struct BranchList: View {
             }
             .buttonStyle(.plain)
             Menu {
+                if !isDefault {
+                    Button("建立 PR", systemImage: "arrow.triangle.pull") { pullRequestSource = branch }
+                }
                 Button(favorite ? "取消收藏" : "收藏分支", systemImage: favorite ? "star.slash" : "star") {
                     browser.toggleFavorite(branch.name)
                 }
@@ -159,6 +169,24 @@ struct BranchList: View {
             }
         }
         .padding(.vertical, 5)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !isDefault {
+                Button("建立 PR", systemImage: "arrow.triangle.pull") {
+                    pullRequestSource = branch
+                }
+                .tint(.accentColor)
+            }
+        }
+        .contextMenu {
+            if !isDefault {
+                Button("建立 PR", systemImage: "arrow.triangle.pull") { pullRequestSource = branch }
+            }
+            Button(favorite ? "取消收藏" : "收藏分支", systemImage: favorite ? "star.slash" : "star") {
+                browser.toggleFavorite(branch.name)
+            }
+            Button("從這裡建立分支", systemImage: "arrow.triangle.branch") { source = BranchSource(branch) }
+            Button("查看最新提交", systemImage: "clock") { path.append(.commit(branch.objectId)) }
+        }
     }
 }
 

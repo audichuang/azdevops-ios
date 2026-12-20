@@ -12,6 +12,13 @@ final class Session {
     private(set) var myIdentityId: String?
     private(set) var projects: [Project] = []
     var isDemo: Bool { client?.organization == DemoTransport.organization }
+    var pendingPullRequest: PullRequest?
+    var pullRequestsRefreshToken = 0
+
+    func openPullRequest(_ pr: PullRequest, refresh: Bool = true) {
+        pendingPullRequest = pr
+        if refresh { pullRequestsRefreshToken += 1 }
+    }
 
     /// Project filter for lists; empty = all projects.
     var selectedProjectIds: Set<String> {

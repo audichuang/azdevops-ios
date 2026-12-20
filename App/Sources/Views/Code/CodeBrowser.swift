@@ -75,11 +75,14 @@ final class CodeBrowser {
     var preview: GitItem?
     var requestedPath: String?
 
-    init(repo: CodeRepository, client: AzureClient, openPath: String? = nil) {
+    init(repo: CodeRepository, client: AzureClient, openPath: String? = nil, openBranch: String? = nil) {
         self.repo = repo
         self.client = client
         favoritesKey = "code.favorites.\(client.organization).\(repo.id)"
         favorites = Set(UserDefaults.standard.stringArray(forKey: favoritesKey) ?? [])
+        if let openBranch, !openBranch.isEmpty {
+            selection = openBranch.hasPrefix("refs/") ? openBranch : "refs/heads/\(openBranch)"
+        }
         if let openPath, openPath != "/" {
             let path = "/" + openPath.split(separator: "/").joined(separator: "/")
             requestedPath = path
