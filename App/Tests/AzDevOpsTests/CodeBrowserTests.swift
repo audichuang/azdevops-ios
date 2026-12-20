@@ -238,4 +238,50 @@ struct CodeBrowserTests {
             return
         }
     }
+
+    @Test func codeFileBranchSwitchDistinguishesNetworkErrorFromMissingFile() async throws {
+        struct FailingTransport: Transport {
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                throw URLError(.notConnectedToInternet)
+            }
+        }
+
+        let refs = try await demo.refs(repository: "r1")
+        let mainRef = try #require(refs.first { $0.shortName == "main" })
+        let featureRef = try #require(refs.first { $0.shortName == "feature/home" })
+
+        // 1. Network error must report .failed, NOT .missing.
+        let offlineClient = AzureClient(organization: "org", token: "t", transport: FailingTransport())
+        let failedResult = await CodeFileView.resolveBranchSwitch(
+            client: offlineClient,
+            repository: "r1",
+            itemPath: "/Sources/App.swift",
+            target: featureRef
+        )
+        guard case let .failed(message) = failedResult, !message.isEmpty else {
+            Issue.record("Expected .failed on network error, got \(failedResult)")
+            return
+        }
+
+        // 2. Listing succeeds without the file -> .missing.
+        let missingResult = await CodeFileView.resolveBranchSwitch(
+            client: demo,
+            repository: "r1",
+            itemPath: "/Sources/Home.swift",
+            target: mainRef
+        )
+        #expect(missingResult == .missing)
+
+        // 3. Listing succeeds with the file -> .found.
+        let foundResult = await CodeFileView.resolveBranchSwitch(
+            client: demo,
+            repository: "r1",
+            itemPath: "/Sources/App.swift",
+            target: featureRef
+        )
+        guard case let .found(item) = foundResult, item.path == "/Sources/App.swift" else {
+            Issue.record("Expected .found for existing file, got \(foundResult)")
+            return
+        }
+    }
 }

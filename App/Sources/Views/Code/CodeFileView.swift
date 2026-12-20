@@ -45,6 +45,13 @@ enum CodeFile {
 }
 
 struct CodeFileView: View {
+    enum BranchSwitchResult: Equatable {
+        case found(GitItem)
+        case missing
+        case failed(String)
+        case cancelled
+    }
+
     let browser: CodeBrowser
     let ref: GitRef
     let item: GitItem
@@ -52,19 +59,51 @@ struct CodeFileView: View {
     /// The same relative path on another branch (nil until the user switches).
     @State private var switched: GitItem?
     @State private var missingOn: GitRef?
+    @State private var switchError: String?
     @Environment(\.dismiss) private var dismiss
 
     private var shownRef: GitRef { browser.current ?? ref }
     private var shownItem: GitItem { switched ?? item }
 
+    static func resolveBranchSwitch(
+        client: AzureClient,
+        repository: String,
+        itemPath: String,
+        target: GitRef
+    ) async -> BranchSwitchResult {
+        let parent = CodeFolder.parent(of: itemPath)
+        do {
+            let items = try await client.directory(repository: repository, path: parent, ref: target)
+            if let found = items.first(where: { $0.path == itemPath && !$0.isFolder }) {
+                return .found(found)
+            } else {
+                return .missing
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return .cancelled
+            }
+            return .failed(error.localizedDescription)
+        }
+    }
+
     private func switchBranch(_ target: GitRef) async {
-        let parent = CodeFolder.parent(of: item.path)
-        let items = try? await browser.client.directory(repository: browser.repo.id, path: parent, ref: target)
-        if let found = items?.first(where: { $0.path == item.path && !$0.isFolder }) {
+        switchError = nil
+        switch await Self.resolveBranchSwitch(
+            client: browser.client,
+            repository: browser.repo.id,
+            itemPath: item.path,
+            target: target
+        ) {
+        case let .found(found):
             switched = found
             browser.choose(target, keepingFolder: true)
-        } else {
+        case .missing:
             missingOn = target
+        case let .failed(message):
+            switchError = message
+        case .cancelled:
+            break
         }
     }
 
@@ -99,6 +138,9 @@ struct CodeFileView: View {
             Button("前往上層資料夾") { if let target = missingOn { browser.choose(target, keepingFolder: true) }; dismiss() }
             Button("留在這個分支", role: .cancel) {}
         } message: { Text(item.path) }
+        .alert("無法切換分支", isPresented: .init(get: { switchError != nil }, set: { if !$0 { switchError = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(switchError ?? "") }
     }
 }
 
