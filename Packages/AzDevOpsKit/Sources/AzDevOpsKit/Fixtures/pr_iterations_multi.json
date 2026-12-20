@@ -1,0 +1,102 @@
+{
+  "value": [
+    {
+      "id": 1,
+      "description": "Optimize 6 hunks in DiffBenchmarkEngine and update metrics",
+      "author": {
+        "displayName": "Example Developer",
+        "url": "https://dev.azure.com/example-org/_apis/Identities/00000000-0000-0000-0000-000000000001",
+        "_links": {
+          "avatar": {
+            "href": "https://dev.azure.com/example-org/_apis/GraphProfile/MemberAvatars/msa.ZTNhZTA3MmUtNjE4NC03NWMwLWJjNWEtMDI2YWJkN2ZhZDkz"
+          }
+        },
+        "id": "e3ae072e-6184-65c0-bc5a-026abd7fad93",
+        "uniqueName": "dev@example.com",
+        "imageUrl": "https://dev.azure.com/example-org/_apis/GraphProfile/MemberAvatars/msa.ZTNhZTA3MmUtNjE4NC03NWMwLWJjNWEtMDI2YWJkN2ZhZDkz",
+        "descriptor": "msa.EXAMPLE_DESCRIPTOR"
+      },
+      "createdDate": "2026-12-20T00:47:26.8568867Z",
+      "updatedDate": "2026-12-20T00:47:26.8568867Z",
+      "sourceRefCommit": {
+        "commitId": "ebca7da71b0cb135c7cf56bea9cf3abff9c8b824"
+      },
+      "targetRefCommit": {
+        "commitId": "c972408c9759eba7f525e059ecadaf014b82ffb5"
+      },
+      "commonRefCommit": {
+        "commitId": "c972408c9759eba7f525e059ecadaf014b82ffb5"
+      },
+      "commits": [
+        {
+          "commitId": "ebca7da71b0cb135c7cf56bea9cf3abff9c8b824",
+          "author": {
+            "name": "Example Developer",
+            "email": "dev@example.com",
+            "date": "2026-12-20T00:47:26Z"
+          },
+          "committer": {
+            "name": "Example Developer",
+            "email": "dev@example.com",
+            "date": "2026-12-20T00:47:26Z"
+          },
+          "comment": "Optimize 6 hunks in DiffBenchmarkEngine and update metrics",
+          "url": "https://dev.azure.com/example-org/00000000-0000-0000-0000-000000000001/_apis/git/repositories/00000000-0000-0000-0000-000000000001/commits/00000000-0000-0000-0000-000000000001b824"
+        }
+      ],
+      "hasMoreCommits": false,
+      "reason": "create"
+    },
+    {
+      "id": 2,
+      "description": "Refine stage 52 and expand DiffGuide documentation",
+      "author": {
+        "displayName": "Example Developer",
+        "url": "https://dev.azure.com/example-org/_apis/Identities/00000000-0000-0000-0000-000000000001",
+        "_links": {
+          "avatar": {
+            "href": "https://dev.azure.com/example-org/_apis/GraphProfile/MemberAvatars/msa.ZTNhZTA3MmUtNjE4NC03NWMwLWJjNWEtMDI2YWJkN2ZhZDkz"
+          }
+        },
+        "id": "e3ae072e-6184-65c0-bc5a-026abd7fad93",
+        "uniqueName": "dev@example.com",
+        "imageUrl": "https://dev.azure.com/example-org/_apis/GraphProfile/MemberAvatars/msa.ZTNhZTA3MmUtNjE4NC03NWMwLWJjNWEtMDI2YWJkN2ZhZDkz",
+        "descriptor": "msa.EXAMPLE_DESCRIPTOR"
+      },
+      "createdDate": "2026-12-20T00:47:27.5085915Z",
+      "updatedDate": "2026-12-20T00:47:27.5085915Z",
+      "sourceRefCommit": {
+        "commitId": "b3b4b6ffdac114823a910f95a1aabd89f6d51eaa"
+      },
+      "targetRefCommit": {
+        "commitId": "c972408c9759eba7f525e059ecadaf014b82ffb5"
+      },
+      "commonRefCommit": {
+        "commitId": "c972408c9759eba7f525e059ecadaf014b82ffb5"
+      },
+      "commits": [
+        {
+          "commitId": "b3b4b6ffdac114823a910f95a1aabd89f6d51eaa",
+          "author": {
+            "name": "Example Developer",
+            "email": "dev@example.com",
+            "date": "2026-12-20T00:47:27Z"
+          },
+          "committer": {
+            "name": "Example Developer",
+            "email": "dev@example.com",
+            "date": "2026-12-20T00:47:27Z"
+          },
+          "comment": "Refine stage 52 and expand DiffGuide documentation",
+          "url": "https://dev.azure.com/example-org/00000000-0000-0000-0000-000000000001/_apis/git/repositories/00000000-0000-0000-0000-000000000001/commits/00000000-0000-0000-0000-0000000000011eaa"
+        }
+      ],
+      "hasMoreCommits": false,
+      "reason": "push",
+      "push": {
+        "pushId": 33
+      }
+    }
+  ],
+  "count": 2
+}

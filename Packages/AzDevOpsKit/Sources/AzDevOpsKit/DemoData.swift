@@ -60,18 +60,181 @@ enum DemoData {
         ["changeTrackingId": 4, "changeType": "edit, rename", "item": ["path": "/Docs/auth.md", "objectId": "o4"], "originalPath": "/Docs/login.md"],
     ]
 
+    nonisolated(unsafe) static let changesIter2Only: [[String: Any]] = [
+        ["changeTrackingId": 1, "changeType": "edit", "item": ["path": "/Sources/Auth/TokenStore.swift", "objectId": "o1b", "originalObjectId": "o1a"]],
+        ["changeTrackingId": 4, "changeType": "edit", "item": ["path": "/Docs/auth.md", "objectId": "o4b", "originalObjectId": "o4a"]],
+    ]
+
+    private static func tokenStoreFile(version: String) -> String {
+        var lines: [String] = [
+            "import Foundation",
+            "",
+            "struct TokenStore {",
+        ]
+        if version == "base0" {
+            lines += [
+                "    func save(_ token: String) {",
+                "        UserDefaults.standard.set(token, forKey: \"pat\")",
+                "    }",
+                "",
+                "    func load() -> String? {",
+                "        UserDefaults.standard.string(forKey: \"pat\")",
+                "    }",
+            ]
+        } else {
+            let accessibility = version == "c1" ? "afterFirstUnlockThisDeviceOnly" : "afterFirstUnlock"
+            lines += [
+                "    let keychain = Keychain(service: \"azdevops\", accessibility: .\(accessibility))",
+                "",
+                "    func save(_ token: String) throws {",
+                "        try keychain.set(token, for: \"pat\")",
+                "    }",
+                "",
+                "    func load() -> String? {",
+                "        try? keychain.get(\"pat\")",
+                "    }",
+            ]
+        }
+        lines += [
+            "",
+            "    // MARK: - Migration & Validation",
+        ]
+        // Generate ~200 lines of realistic helper routines with 2 more changed hunks around lines ~90 and ~190.
+        for i in 1...18 {
+            lines.append("")
+            lines.append("    // MARK: Rule \(i)")
+            lines.append("    func validateScopeRule\(i)(org: String, account: String, ttlSeconds: Int = \(i * 60)) -> Bool {")
+            if i == 7 && version != "base0" {
+                lines.append("        guard !org.isEmpty, !account.isEmpty, ttlSeconds >= 60 else { return false } // enforce minimum 60s cache window across all Azure DevOps tenants")
+                lines.append("        let normalizedOrg = org.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()")
+                lines.append("        let key = \"pat.\\(normalizedOrg).\\(account)\"")
+                lines.append("        return key.count <= 256 && keychain.hasEntry(for: key)")
+            } else if i == 7 {
+                lines.append("        guard !org.isEmpty, !account.isEmpty else { return false }")
+                lines.append("        let key = \"pat.\\(org).\\(account)\"")
+                lines.append("        return UserDefaults.standard.string(forKey: key) != nil")
+            } else if i == 16 && version != "base0" {
+                lines.append("        guard ttlSeconds > 0 else { return false }")
+                lines.append("        let prefix = \"azdevops.keychain.v2.\\(org).\\(account)\"")
+                if version == "c2" {
+                    lines.append("        let migrated = keychain.hasEntry(for: prefix)")
+                    lines.append("        return migrated || (!prefix.isEmpty && ttlSeconds <= 86_400)")
+                } else {
+                    lines.append("        return !prefix.isEmpty && ttlSeconds <= 86_400")
+                }
+            } else if i == 16 {
+                lines.append("        guard ttlSeconds > 0 else { return false }")
+                lines.append("        let prefix = \"azdevops.defaults.v1.\\(org)\"")
+                lines.append("        return !prefix.isEmpty")
+            } else {
+                lines.append("        guard !org.isEmpty, !account.isEmpty else { return false }")
+                lines.append("        let bucket = (org.count + account.count + \(i)) % 32")
+                lines.append("        let effectiveTTL = max(ttlSeconds, bucket * 15)")
+                lines.append("        return effectiveTTL > 0")
+            }
+            lines.append("    }")
+            lines.append("")
+            lines.append("    func cacheKeyForRule\(i)(org: String) -> String {")
+            lines.append("        \"com.contoso.azdevops.auth.rule\(i).\\(org.lowercased())\"")
+            lines.append("    }")
+        }
+        lines.append("}")
+        lines.append("")
+        return lines.joined(separator: "\n")
+    }
+
     static func file(_ url: URL) -> String {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let path = q.first { $0.name == "path" }?.value ?? ""
-        let old = q.first { $0.name == "versionDescriptor.version" }?.value == "base0"
+        let version = q.first { $0.name == "versionDescriptor.version" }?.value ?? "c2"
+        let old = version == "base0"
         if path.hasSuffix("TokenStore.swift") {
-            return old
-                ? "import Foundation\n\nstruct TokenStore {\n    func save(_ token: String) {\n        UserDefaults.standard.set(token, forKey: \"pat\")\n    }\n\n    func load() -> String? {\n        UserDefaults.standard.string(forKey: \"pat\")\n    }\n}\n"
-                : "import Foundation\n\nstruct TokenStore {\n    let keychain = Keychain(service: \"azdevops\")\n\n    func save(_ token: String) throws {\n        try keychain.set(token, for: \"pat\")\n    }\n\n    func load() -> String? {\n        try? keychain.get(\"pat\")\n    }\n}\n"
+            return tokenStoreFile(version: version)
         }
-        if path.hasSuffix("Keychain.swift") { return old ? "" : "import Security\n\nstruct Keychain {\n    let service: String\n}\n" }
-        if path.hasSuffix("CookieStore.swift") { return old ? "struct CookieStore {}\n" : "" }
-        return "# Auth\n\nTokens live in the Keychain.\n"
+        if path.hasSuffix("Keychain.swift") {
+            return old ? "" : """
+            import Foundation
+            import Security
+
+            struct Keychain: Sendable {
+                enum Accessibility: Sendable {
+                    case afterFirstUnlock
+                    case afterFirstUnlockThisDeviceOnly
+                }
+
+                let service: String
+                var accessibility: Accessibility = .afterFirstUnlock
+
+                func set(_ value: String, for account: String) throws {
+                    let data = Data(value.utf8)
+                    let query: [String: Any] = [
+                        kSecClass as String: kSecClassGenericPassword,
+                        kSecAttrService as String: service,
+                        kSecAttrAccount as String: account,
+                    ]
+                    SecItemDelete(query as CFDictionary)
+                    var item = query
+                    item[kSecValueData as String] = data
+                    let status = SecItemAdd(item as CFDictionary, nil)
+                    guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+                }
+
+                func get(_ account: String) throws -> String? {
+                    let query: [String: Any] = [
+                        kSecClass as String: kSecClassGenericPassword,
+                        kSecAttrService as String: service,
+                        kSecAttrAccount as String: account,
+                        kSecReturnData as String: true,
+                    ]
+                    var out: AnyObject?
+                    let status = SecItemCopyMatching(query as CFDictionary, &out)
+                    guard status == errSecSuccess, let data = out as? Data else { return nil }
+                    return String(decoding: data, as: UTF8.self)
+                }
+
+                func hasEntry(for account: String) -> Bool {
+                    (try? get(account)) != nil
+                }
+            }
+            """
+        }
+        if path.hasSuffix("CookieStore.swift") {
+            return old ? """
+            import Foundation
+
+            /// Legacy cookie store replaced by Keychain-backed PAT storage.
+            struct CookieStore {
+                func save(_ cookie: String) {
+                    UserDefaults.standard.set(cookie, forKey: "legacy_cookie")
+                }
+
+                func clear() {
+                    UserDefaults.standard.removeObject(forKey: "legacy_cookie")
+                }
+            }
+            """ : ""
+        }
+        if version == "base0" {
+            return """
+            # Login
+
+            Personal Access Tokens were previously cached in `UserDefaults`.
+
+            ## Limitations
+            - Plaintext plist storage in app container.
+            - No device-unlock accessibility control.
+            """
+        }
+        return """
+        # Auth
+
+        Tokens live in the Keychain using `kSecAttrAccessibleAfterFirstUnlock`.
+
+        ## Migration
+        - Existing `UserDefaults` tokens are copied on launch.
+        - Old keys are removed immediately after Keychain write succeeds.
+        \(version == "c2" ? "\n## Iteration 2 Notes\n- Switched accessibility option to match background refresh needs.\n" : "")
+        """
     }
 
     nonisolated(unsafe) static let threads: [[String: Any]] = [

@@ -1,0 +1,24 @@
+{
+  "changeEntries": [
+    {
+      "changeTrackingId": 1,
+      "changeId": 1,
+      "item": {
+        "objectId": "462161F7A4E5E1E29F56460A81E9179054991764",
+        "originalObjectId": "71B36784759605AA5DA389E9FB195E367B9D4248",
+        "path": "/Sources/Engine/DiffBenchmarkEngine.swift"
+      },
+      "changeType": "edit"
+    },
+    {
+      "changeTrackingId": 5,
+      "changeId": 5,
+      "item": {
+        "objectId": "3D4253120BD18AC9EEF22AA4E7DADA538DF74474",
+        "originalObjectId": "CCD3D11DFDA3513E6B65534DD6ED4AC7A5BBFD7C",
+        "path": "/Docs/DiffGuide.md"
+      },
+      "changeType": "edit"
+    }
+  ]
+}

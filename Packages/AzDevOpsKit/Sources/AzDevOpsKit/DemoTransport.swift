@@ -25,7 +25,10 @@ public struct DemoTransport: Transport {
         else if let id = path.firstMatch(of: #/pullrequests/(\d+)$/#).map({ Int($0.1)! }) { body = DemoData.pullRequests.first { ($0["pullRequestId"] as? Int) == id } ?? [:] }
         else if path.hasSuffix("/policy/evaluations") { body = ["value": DemoData.policies] }
         else if path.hasSuffix("/iterations") { body = ["value": DemoData.iterations] }
-        else if path.hasSuffix("/changes") { body = ["changeEntries": DemoData.changes] }
+        else if path.hasSuffix("/changes") {
+            let compareTo = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "$compareTo" }?.value
+            body = ["changeEntries": compareTo == "1" ? DemoData.changesIter2Only : DemoData.changes]
+        }
         else if path.hasSuffix("/threads") { body = ["value": DemoData.threads] }
         else if path.hasSuffix("/items") { return (Data(DemoData.file(url).utf8), Self.ok(url)) }
         else if path.hasSuffix("/backlogs") { body = ["value": DemoData.backlogs] }

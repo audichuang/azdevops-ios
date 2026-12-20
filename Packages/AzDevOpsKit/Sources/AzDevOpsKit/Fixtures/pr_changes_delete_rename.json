@@ -1,0 +1,25 @@
+{
+  "changeEntries": [
+    {
+      "changeTrackingId": 1,
+      "originalPath": "/src/Legacy.swift",
+      "changeId": 1,
+      "item": {
+        "originalObjectId": "446C1A89B01FCF99A8BD2C0064E614A439A148BC",
+        "path": null
+      },
+      "changeType": "delete"
+    },
+    {
+      "changeTrackingId": 2,
+      "originalPath": "/src/Utils.swift",
+      "changeId": 2,
+      "item": {
+        "objectId": "3BCAA1C1F2DEF8D54823DC9CF17EE5033F568DA2",
+        "originalObjectId": "1335651A04490A80C7804B9D3AA2429BC5B39347",
+        "path": "/src/Support/StringHelpers.swift"
+      },
+      "changeType": "edit, rename"
+    }
+  ]
+}

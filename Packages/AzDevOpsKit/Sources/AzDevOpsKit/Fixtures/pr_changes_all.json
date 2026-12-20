@@ -1,0 +1,53 @@
+{
+  "changeEntries": [
+    {
+      "changeTrackingId": 1,
+      "changeId": 1,
+      "item": {
+        "objectId": "462161F7A4E5E1E29F56460A81E9179054991764",
+        "originalObjectId": "260A4888136DED64C0F2DD206024FE45DD01B197",
+        "path": "/Sources/Engine/DiffBenchmarkEngine.swift"
+      },
+      "changeType": "edit"
+    },
+    {
+      "changeTrackingId": 2,
+      "changeId": 2,
+      "item": {
+        "objectId": "DA7D3B1E9CB50771968948D5B058BAA4BCE9121F",
+        "originalObjectId": "73487505743C282A06A12D11FC8126377F503C5A",
+        "path": "/Sources/Engine/MetricsCollector.swift"
+      },
+      "changeType": "edit"
+    },
+    {
+      "changeTrackingId": 3,
+      "changeId": 3,
+      "item": {
+        "objectId": "67E9BEC7B89ACB2D2137C759D41D995CD0CD7DA6",
+        "path": "/Sources/Models/DiffCache.swift"
+      },
+      "changeType": "add"
+    },
+    {
+      "changeTrackingId": 4,
+      "originalPath": "/Sources/Models/LegacyReviewState.swift",
+      "changeId": 4,
+      "item": {
+        "originalObjectId": "E9154DF78A2D17F0AB58D1FD2B6BA215E00878B7",
+        "path": null
+      },
+      "changeType": "delete"
+    },
+    {
+      "changeTrackingId": 5,
+      "changeId": 5,
+      "item": {
+        "objectId": "3D4253120BD18AC9EEF22AA4E7DADA538DF74474",
+        "originalObjectId": "CCD3D11DFDA3513E6B65534DD6ED4AC7A5BBFD7C",
+        "path": "/Docs/DiffGuide.md"
+      },
+      "changeType": "edit"
+    }
+  ]
+}
