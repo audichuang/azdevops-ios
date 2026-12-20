@@ -18,8 +18,13 @@ final class InboxModel {
     var assigned: [WorkItem] = []
     var styles: [String: WorkItemStyle] = [:]
     var state: Loadable<Void> = .loading
+    /// Work items failed to load: the empty list must not be read as "nothing assigned".
+    var workFailed = false
 
     var isEmpty: Bool { awaitingReview.isEmpty && myPRs.isEmpty && assigned.isEmpty }
+
+    /// Only claim "all done" when every source answered.
+    var isAllClear: Bool { isEmpty && !workFailed }
 
     var summary: String {
         var parts: [String] = []
@@ -29,6 +34,7 @@ final class InboxModel {
         let needAttention = myPRs.count - ready
         if needAttention > 0 { parts.append("\(needAttention) 個你的 PR 有狀況") }
         if !assigned.isEmpty { parts.append("\(assigned.count) 張卡在你身上") }
+        if workFailed { parts.append("工作項目暫時無法取得") }
         return parts.joined(separator: " · ")
     }
 
@@ -116,13 +122,17 @@ final class InboxModel {
     // MARK: Loading
 
     func load(client: AzureClient, me: String?, projects: [String?]) async {
-        guard let me else { state = .loaded(()); return }
+        // Unknown identity is not "nothing to do": InboxScreen shows a loading or retry state until Session has one.
+        guard let me else { return }
         if state.value == nil { state = .loading }
         do {
             async let reviewing = Self.fetch(client, projects, reviewer: me, creator: nil)
             async let mine = Self.fetch(client, projects, reviewer: nil, creator: me)
             let projectNames = projects.compactMap { $0 }
-            async let work = try? client.listWorkItems(scope: .assignedToMe, projects: projectNames)
+            async let work: Result<[WorkItem], Error> = {
+                do { return .success(try await client.listWorkItems(scope: .assignedToMe, projects: projectNames)) }
+                catch { return .failure(error) }
+            }()
             let (reviewList, mineList) = try await (reviewing, mine)
             awaitingReview = Self.awaitingMyReview(reviewList, me: me)
             // Policies cost one request per PR, so only the user's own (usually a handful) active PRs get them.
@@ -134,7 +144,10 @@ final class InboxModel {
                 return out
             }
             myPRs = candidates.compactMap { Self.assess($0, policies: policies[$0.id] ?? nil) }
-            assigned = Self.openAssigned(await work ?? [])
+            switch await work {
+            case let .success(items): assigned = Self.openAssigned(items); workFailed = false
+            case let .failure(error): if !(error is CancellationError) { assigned = []; workFailed = true }
+            }
             styles = await StyleCache.styles(client, projects: Set(assigned.map(\.project)).filter { !$0.isEmpty })
             state = .loaded(())
         } catch {

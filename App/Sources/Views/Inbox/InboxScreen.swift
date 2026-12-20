@@ -11,7 +11,7 @@ struct InboxScreen: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("收件匣")
+                .navigationTitle("收件匣 · 全部專案")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { SettingsAvatarButton() }
                 .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
@@ -29,11 +29,24 @@ struct InboxScreen: View {
     }
 
     @ViewBuilder private var content: some View {
+        if session.myIdentityId == nil {
+            // Session loads identity before the app is ready, so nil here means it failed.
+            ContentUnavailableView {
+                Label("無法確認你的身分", systemImage: "person.crop.circle.badge.exclamationmark")
+            } description: {
+                Text("連不上 Azure DevOps，所以還不知道哪些 PR 在等你。")
+            } actions: {
+                Button("重試") { Task { await session.reloadIdentity() } }.buttonStyle(.borderedProminent)
+            }
+        } else { loadedContent }
+    }
+
+    @ViewBuilder private var loadedContent: some View {
         switch model.state {
         case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case let .failed(error): ErrorBanner(error: error) { Task { await reload() } }
         case .loaded:
-            if model.isEmpty {
+            if model.isAllClear {
                 ContentUnavailableView("都處理完了", systemImage: "checkmark.circle", description: Text("沒有等你審的 PR，也沒有需要處理的工作。"))
             } else { list }
         }
@@ -41,11 +54,17 @@ struct InboxScreen: View {
 
     private var list: some View {
         List {
-            Section { Text(model.summary).font(Theme.Font.rowMeta).foregroundStyle(.secondary) }
+            Section {
+                Text(model.summary).font(Theme.Font.rowMeta).foregroundStyle(.secondary)
+                if model.workFailed {
+                    Label("工作項目暫時無法取得", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orangeOnTint)
+                    Button("重試") { Task { await reload() } }
+                }
+            }
             if !model.awaitingReview.isEmpty {
                 Section("等我審核（\(model.awaitingReview.count)）") {
                     ForEach(model.awaitingReview) { pr in
-                        NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) }
+                        NavigationLink(value: pr) { RepoScoped(project: pr.projectName, repository: pr.repository.name) { PullRequestRow(pr: pr, me: session.myIdentityId) } }
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 Button("核准", systemImage: "checkmark") { Task { await approve(pr) } }.tint(Theme.voteApproved)
                             }
@@ -63,7 +82,7 @@ struct InboxScreen: View {
                 Section("指派給我（\(model.assigned.count)）") {
                     ForEach(model.assigned) { item in
                         NavigationLink(value: WorkItemRef(item)) {
-                            WorkItemRow(item: item, style: model.styles[item.project] ?? WorkItemStyle())
+                            WorkItemRow(item: item, style: model.styles[item.project] ?? WorkItemStyle(), showsProject: true)
                         }
                     }
                 }
