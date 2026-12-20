@@ -125,7 +125,8 @@ components:
 
 Bluedeck is a work tool people open between meetings to review a PR, vote, or move a card. Each screen answers "what needs me and what state is it in" at a glance, so the design spends almost nothing on decoration and nearly all of its colour on state.
 
-- The frame is stock iOS 26: `insetGrouped` and `plain` lists, a `.sidebar` list on iPad, sheets, `ContentUnavailableView`, Liquid Glass for floating controls. If a system control does the job, use it before drawing a custom one.
+- The frame is stock iOS 26: `insetGrouped` and `plain` lists, a `.sidebar` list on iPad, sheets, `ContentUnavailableView`, Liquid Glass for floating controls.
+- Inside that frame, a choice that has a shape is drawn, not listed: a branch route (`RouteNode`/`RouteLink`), a workflow track, a commit graph per merge strategy, priority as signal bars. Plain system pickers and toggles are for independent settings with no relationship between the options.
 - There is one brand colour, the accent blue. It means *selected*, *tappable* or *active PR*, and nothing else.
 - Status colours come from GitHub's Primer palette (green approve, orange waiting, red reject, purple merged), so people who use GitHub already know what they mean.
 - Work item type and state colours come from the Azure DevOps server, not from us, so the board looks the way the team configured it.
@@ -167,7 +168,13 @@ A status colour on a 12% tint of itself drops to about 4.3:1 contrast. Pill text
 The diff palette follows GitHub: line background, a stronger word-level highlight, and a gutter tint for added and deleted lines, plus a blue hunk header. Code and diff text use `diffText` on `codeBG` rather than `.primary`, so the diff stays readable whatever surface sits behind it.
 
 ### Show relationships, don't list them
-When a screen holds two or more things that relate (a branch merging into another, a state moving to the next, a count against a limit), draw the relationship instead of stacking one form row per value. The user's example: source and target branches are a route with an arrow, not two pickers. `CreatePullRequestSheet.branchesSection` is the reference: two nodes joined by a line and arrow, with what travels along it (commits, files) written on the line. Form rows are still right for independent settings (title, draft toggle).
+When a screen holds two or more things that relate (a branch merging into another, a state moving to the next, a count against a limit), draw the relationship instead of stacking one form row per value. The user's example: source and target branches are a route with an arrow, not two pickers. Existing pieces to reuse:
+- `RouteNode` + `RouteLink` (`Shared/Route.swift`): hollow start node, arrow labelled with what travels (commits, files, the starting SHA), filled end node. Used by Create PR and Create branch.
+- `MergeStrategyGraph`: a 64×30 commit graph showing what the target branch looks like after each merge strategy.
+- `CardDetailView.stateTrack`: the work item's states as stops on a line in server order; tap a stop to move there. Shown only for 2–5 non-removed states; the state menu stays for longer workflows.
+- `PriorityPicker`: P1–P4 as signal-bar chips in the board's priority colours; tapping the chosen one clears it.
+
+Every drawn control keeps a 44pt tap target and an accessibility label/selected trait. Form rows are still right for independent settings (title, draft toggle).
 
 ## Typography
 
