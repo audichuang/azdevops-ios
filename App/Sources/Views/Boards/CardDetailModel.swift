@@ -59,6 +59,14 @@ final class CardDetailModel {
         }
     }
 
+    enum EmptyDescriptionAction: Equatable { case addMarkdown, openInAzure }
+
+    /// An empty field reports no format at all, so only an item whose description is already known to be Markdown can be
+    /// written from here. Anything else is left to the web UI: the app never sets /multilineFieldsFormat on an existing item.
+    nonisolated static func emptyDescriptionAction(for item: WorkItem) -> EmptyDescriptionAction {
+        item.isMarkdown("System.Description") ? .addMarkdown : .openInAzure
+    }
+
     func projectName(fallback: String) -> String {
         let p = item.project
         return p.isEmpty ? fallback : p

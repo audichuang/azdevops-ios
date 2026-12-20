@@ -302,11 +302,32 @@ struct CardDetailView: View {
         let fields = model.presentRichTextFields
         if fields.isEmpty {
             Card(title: "描述") {
-                Text("沒有描述").foregroundStyle(.secondary)
+                emptyDescription
             }
         } else {
             ForEach(fields, id: \.descriptor.id) { entry in
                 richTextCard(entry.descriptor, text: entry.text, isMarkdown: entry.isMarkdown)
+            }
+        }
+    }
+
+    @ViewBuilder private var emptyDescription: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("沒有描述").foregroundStyle(.secondary)
+            switch CardDetailModel.emptyDescriptionAction(for: model.item) {
+            case .addMarkdown:
+                Button {
+                    editingField = EditingField(descriptor: RichTextFieldDescriptor.supported[0], initialText: "", initialRev: model.item.rev)
+                } label: { Label("新增描述", systemImage: "square.and.pencil") }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.canEditFields)
+            case .openInAzure:
+                Text("這張卡的描述欄位還沒有 Markdown 格式。App 不會更改欄位格式，所以請在 Azure DevOps 網頁版寫第一段描述。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if let url = webURL {
+                    Link(destination: url) { Label("在 Azure DevOps 開啟", systemImage: "safari") }
+                        .buttonStyle(.bordered)
+                }
             }
         }
     }
