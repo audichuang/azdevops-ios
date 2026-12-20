@@ -137,11 +137,6 @@ struct BoardsScreen: View {
         let projects: [String]
     }
 
-    private struct CardDetailKey: Hashable {
-        let id: Int
-        let rev: Int?
-    }
-
     private func detailView(for card: WorkItem, isInspector: Bool) -> some View {
         CardDetailView(
             item: card,
@@ -159,7 +154,8 @@ struct BoardsScreen: View {
             isInspector: isInspector,
             onClose: { model.selectedCard = nil }
         )
-        .id(CardDetailKey(id: card.id, rev: card.rev))
+        // Key on id only: a rev-keyed id rebuilds the view and drops open editor/comment drafts; CardDetailView's .task(id: ItemTaskKey) syncs the rev instead.
+        .id(card.id)
     }
 
     // MARK: Board Picker Bar
