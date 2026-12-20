@@ -423,8 +423,8 @@ struct PRFilesAndDiffTests {
         // 4. Attempting to load contents with the stale `add` change under 1->2 must NOT poison cache for `newEditChange`.
         _ = try? await model.loadFileContents(for: oldAddChange, client: client)
         #expect(model.cachedFileContents(for: newEditChange) == nil)
-        let pair = try await model.loadFileContents(for: newEditChange, client: client)
-        #expect(pair.original == "v1 original" && pair.modified == "v2 modified")
+        let content = try await model.loadFileContents(for: newEditChange, client: client)
+        #expect(content == .text(original: "v1 original", modified: "v2 modified"))
     }
 
     @Test func nonLatestComparisonHidesInlineThreadsButKeepsFileCounts() async throws {
@@ -455,5 +455,74 @@ struct PRFilesAndDiffTests {
         #expect(model.isLatestAllChangesComparison)
         #expect(model.selectedComparison == nil)
         #expect(model.inlineThreads(for: tokenStore).count == fullCount)
+    }
+
+    @Test func prFileContentsReportsUnavailableForBinaryAndLargeFiles() async throws {
+        let prJSON = """
+        {
+          "pullRequestId": 15,
+          "status": "active",
+          "createdBy": {"id": "u1", "displayName": "Ann"},
+          "creationDate": "2026-01-01T00:00:00Z",
+          "title": "PR 15",
+          "sourceRefName": "refs/heads/feat",
+          "targetRefName": "refs/heads/main",
+          "repository": {"id": "r1", "name": "repo", "project": {"id": "p1", "name": "Proj"}}
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pr = try decoder.decode(PullRequest.self, from: Data(prJSON.utf8))
+
+        struct BinaryPRTransport: Transport {
+            let prJSON: String
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                if path.hasSuffix("/pullrequests/15") {
+                    return (Data(prJSON.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/labels") || path.hasSuffix("/evaluations") || path.hasSuffix("/threads") {
+                    return (Data(#"{"value":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/iterations") {
+                    let json = #"{"value":[{"id":1,"sourceRefCommit":{"commitId":"src1"},"commonRefCommit":{"commitId":"base0"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/changes") {
+                    let json = #"{"changeEntries":[{"changeType":"add","item":{"path":"/Assets/logo.png"}},{"changeType":"add","item":{"path":"/Data/dump.json"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                if path.hasSuffix("/items") {
+                    let itemPath = query.first { $0.name == "path" }?.value ?? ""
+                    if itemPath.hasSuffix(".png") {
+                        return (Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    return (Data(repeating: 65, count: 300_005), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let client = AzureClient(organization: "org", token: "t", transport: BinaryPRTransport(prJSON: prJSON))
+        let suite = "PRBinaryTest-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let model = PullRequestDetailModel(pr: pr, defaults: defaults)
+        await model.load(client)
+
+        let pngChange = try #require(model.changes.first { $0.displayPath == "/Assets/logo.png" })
+        let pngContent = try await model.loadFileContents(for: pngChange, client: client)
+        #expect(pngContent == .unavailable(.binary(byteSize: 9)))
+
+        let bigChange = try #require(model.changes.first { $0.displayPath == "/Data/dump.json" })
+        let bigContent = try await model.loadFileContents(for: bigChange, client: client)
+        #expect(bigContent == .unavailable(.tooLarge(byteSize: 300_005)))
+
+        let webURL = model.fileWebURL(for: pngChange, base: client.base)
+        #expect(webURL.absoluteString.contains("pullrequest/15"))
+        #expect(webURL.absoluteString.contains("_a=files"))
     }
 }

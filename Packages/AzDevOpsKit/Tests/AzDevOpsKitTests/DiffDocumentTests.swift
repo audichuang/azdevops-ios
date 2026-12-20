@@ -149,4 +149,65 @@ struct DiffDocumentTests {
         let expandedSplit = doc.splitItems(context: 3, expandAll: true)
         #expect(expandedSplit.count >= 3200)
     }
+
+    @Test func fileTextRejectsBinaryAndOversizedBytes() async throws {
+        struct BytesTransport: Transport {
+            let bytes: Data
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                (bytes, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])
+        let pngClient = AzureClient(organization: "o", token: "t", transport: BytesTransport(bytes: png))
+        let pngText = try await pngClient.fileText(repositoryId: "r", project: "p", path: "/logo.png", commit: "c1")
+        #expect(pngText == nil, "binary PNG must not decode as UTF-8 text")
+
+        let huge = Data(repeating: 65, count: 300_001)
+        let hugeClient = AzureClient(organization: "o", token: "t", transport: BytesTransport(bytes: huge))
+        let hugeText = try await hugeClient.fileText(repositoryId: "r", project: "p", path: "/big.txt", commit: "c1")
+        #expect(hugeText == nil, "files over 300 KB must be rejected")
+
+        let pngDecoded = try await pngClient.fileContent(repositoryId: "r", project: "p", path: "/logo.png", commit: "c1")
+        #expect(pngDecoded == .unavailable(.binary(byteSize: Int64(png.count))))
+        let hugeDecoded = try await hugeClient.fileContent(repositoryId: "r", project: "p", path: "/big.txt", commit: "c1")
+        #expect(hugeDecoded == .unavailable(.tooLarge(byteSize: 300_001)))
+    }
+
+    @Test func textFileCheckAppliesSizeAndBinaryRules() {
+        let exactLimit = Data(repeating: 65, count: Int(TextFileCheck.maxByteSize))
+        #expect(TextFileCheck.plainText(exactLimit)?.count == Int(TextFileCheck.maxByteSize))
+
+        let overLimit = Data(repeating: 65, count: Int(TextFileCheck.maxByteSize) + 1)
+        #expect(TextFileCheck.decodePlainText(overLimit) == .unavailable(.tooLarge(byteSize: TextFileCheck.maxByteSize + 1)))
+
+        let withNul = Data([65, 66, 0, 67])
+        #expect(TextFileCheck.decodePlainText(withNul) == .unavailable(.binary(byteSize: 4)))
+
+        let invalidUTF8 = Data([0xFF, 0xFE, 0xFD])
+        #expect(TextFileCheck.decodePlainText(invalidUTF8) == .unavailable(.binary(byteSize: 3)))
+    }
+
+    @Test func diffDocumentSkipsMyersWhenLineOrProductCapExceeded() {
+        // 1. Custom small line cap with common prefix and suffix preserved.
+        let old = "head\na1\na2\na3\ntail\n"
+        let new = "head\nb1\nb2\nb3\ntail\n"
+        let cappedByLines = DiffDocument(old: old, new: new, maxDiffLines: 5, maxDiffProduct: 1_000_000)
+        #expect(cappedByLines.didSkipLineDiff)
+        #expect(cappedByLines.removedCount == 3 && cappedByLines.addedCount == 3)
+        #expect(cappedByLines.rawLines.map(\.kind) == [.context, .removed, .removed, .removed, .added, .added, .added, .context])
+        #expect(cappedByLines.inlineSegmentsByLineId.isEmpty, "word highlights skipped when Myers is skipped")
+
+        // 2. Product cap triggers fallback even when combined lines are under line cap.
+        let cappedByProduct = DiffDocument(old: old, new: new, maxDiffLines: 100, maxDiffProduct: 8)
+        #expect(cappedByProduct.didSkipLineDiff)
+        #expect(cappedByProduct.removedCount == 3 && cappedByProduct.addedCount == 3)
+
+        // 3. Default cap handles >20k combined middle lines quickly without running Myers.
+        let bigOld = (["prefix"] + (1...10_005).map { "old-\($0)" } + ["suffix"]).joined(separator: "\n")
+        let bigNew = (["prefix"] + (1...10_005).map { "new-\($0)" } + ["suffix"]).joined(separator: "\n")
+        let bigDoc = DiffDocument(old: bigOld, new: bigNew)
+        #expect(bigDoc.didSkipLineDiff)
+        #expect(bigDoc.removedCount == 10_005 && bigDoc.addedCount == 10_005)
+        #expect(bigDoc.rawLines.first?.kind == .context && bigDoc.rawLines.last?.kind == .context)
+    }
 }

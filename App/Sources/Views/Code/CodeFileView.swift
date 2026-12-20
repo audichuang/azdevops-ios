@@ -30,18 +30,17 @@ extension GitItem {
 
 enum CodeFile {
     case text(String), image(UIImage), unavailable(Int64)
-    static let limit: Int64 = 300_000
+    static let limit: Int64 = TextFileCheck.maxByteSize
 
     static func decode(_ bytes: Data) -> Self {
-        guard bytes.count <= limit else { return .unavailable(Int64(bytes.count)) }
+        guard Int64(bytes.count) <= limit else { return .unavailable(Int64(bytes.count)) }
         if let image = UIImage(data: bytes) { return .image(image) }
         guard let text = plainText(bytes) else { return .unavailable(Int64(bytes.count)) }
         return .text(text)
     }
 
     static func plainText(_ bytes: Data) -> String? {
-        guard bytes.count <= limit, !bytes.contains(0) else { return nil }
-        return String(data: bytes, encoding: .utf8)
+        TextFileCheck.plainText(bytes)
     }
 }
 

@@ -49,15 +49,26 @@ extension AzureClient {
         try await get(url(base, prBase(pr) + "/threads"), as: ValueList<PRThread>.self).value
     }
 
-    /// Raw file text at a commit, or nil when the file does not exist there.
-    public func fileText(repositoryId: String, project: String, path: String, commit: String) async throws -> String? {
+    /// Raw file bytes at a commit, or nil when the file does not exist there.
+    public func fileData(repositoryId: String, project: String, path: String, commit: String) async throws -> Data? {
         let u = url(base, "\(project)/_apis/git/repositories/\(repositoryId)/items", [
-            "path": path, "versionDescriptor.version": commit, "versionDescriptor.versionType": "commit", "\u{24}format": "text", "includeContent": "true",
+            "path": path, "versionDescriptor.version": commit, "versionDescriptor.versionType": "commit", "includeContent": "true",
         ])
         do {
-            let d = try await data("GET", u)
-            return String(decoding: d, as: UTF8.self)
+            return try await data("GET", u, accept: "application/octet-stream")
         } catch let APIError.http(status, _, _) where status == 404 { return nil }
+    }
+
+    /// Decoded plain-text file content at a commit (respecting size and binary checks), or nil on 404.
+    public func fileContent(repositoryId: String, project: String, path: String, commit: String) async throws -> TextFileCheck.DecodedText? {
+        guard let bytes = try await fileData(repositoryId: repositoryId, project: project, path: path, commit: commit) else { return nil }
+        return TextFileCheck.decodePlainText(bytes)
+    }
+
+    /// Plain-text file content at a commit, or nil when missing, binary, or over the size limit.
+    public func fileText(repositoryId: String, project: String, path: String, commit: String) async throws -> String? {
+        guard let bytes = try await fileData(repositoryId: repositoryId, project: project, path: path, commit: commit) else { return nil }
+        return TextFileCheck.plainText(bytes)
     }
 
     public func vote(_ pr: PullRequest, reviewerId: String, vote: Vote) async throws {

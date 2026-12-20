@@ -501,7 +501,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
 
     @Environment(Session.self) private var session
-    @State private var contents: Loadable<PullRequestDetailModel.CachedFilePair> = .loading
+    @State private var contents: Loadable<PullRequestDetailModel.CachedFileContent> = .loading
 
     var body: some View {
         VStack(spacing: 0) {
@@ -518,10 +518,12 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
                     ErrorBanner(error: error) {
                         Task { await load(force: true) }
                     }
-                case let .loaded(pair):
+                case let .loaded(.unavailable(reason)):
+                    unavailableView(reason)
+                case let .loaded(.text(original, modified)):
                     DiffViewer(
-                        original: pair.original,
-                        modified: pair.modified,
+                        original: original,
+                        modified: modified,
                         path: change.displayPath,
                         changeType: change.changeType,
                         originalPath: change.originalPath,
@@ -537,6 +539,53 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
         }
         .task(id: model.diffIdentity(for: change)) {
             await load(force: false)
+        }
+    }
+
+    private func unavailableView(_ reason: TextFileCheck.UnavailabilityReason) -> some View {
+        VStack(spacing: 0) {
+            if showHeaderBar {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(change.fileName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(change.displayPath)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    Spacer(minLength: 8)
+                    headerTrailing()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.bar)
+                Divider()
+            }
+
+            let title: String = switch reason {
+            case .tooLarge: "檔案超過 300 KB"
+            case .binary: "無法預覽二進位檔"
+            }
+            let formattedSize = ByteCountFormatter.string(fromByteCount: reason.byteSize, countStyle: .file)
+            let descriptionText: String = switch reason {
+            case .tooLarge: "檔案大小 \(formattedSize)，無法顯示文字差異。"
+            case .binary: "二進位檔（\(formattedSize)），無法顯示文字差異。"
+            }
+
+            ContentUnavailableView {
+                Label(title, systemImage: "doc")
+            } description: {
+                Text(descriptionText)
+            } actions: {
+                if let client = session.client {
+                    Link("在瀏覽器開啟", destination: model.fileWebURL(for: change, base: client.base))
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

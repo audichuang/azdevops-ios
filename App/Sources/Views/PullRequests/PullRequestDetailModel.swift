@@ -4,9 +4,9 @@ import AzDevOpsKit
 
 @MainActor @Observable
 final class PullRequestDetailModel {
-    struct CachedFilePair: Sendable, Equatable {
-        let original: String
-        let modified: String
+    enum CachedFileContent: Sendable, Equatable {
+        case text(original: String, modified: String)
+        case unavailable(TextFileCheck.UnavailabilityReason)
     }
 
     var pr: PullRequest
@@ -23,7 +23,7 @@ final class PullRequestDetailModel {
 
     private let viewedStore: ViewedFilesStore
     private var organizationKey: String = ""
-    private var fileContentCache: [String: CachedFilePair] = [:]
+    private var fileContentCache: [String: CachedFileContent] = [:]
     private var loadGeneration = 0
 
     init(pr: PullRequest, defaults: UserDefaults = .standard) {
@@ -241,14 +241,28 @@ final class PullRequestDetailModel {
         ].joined(separator: "::")
     }
 
-    func cachedFileContents(for change: ChangeEntry) -> CachedFilePair? {
+    func fileWebURL(for change: ChangeEntry, base: URL) -> URL {
+        let prURL = base
+            .appending(path: pr.projectName)
+            .appending(path: "_git")
+            .appending(path: pr.repository.name)
+            .appending(path: "pullrequest/\(pr.id)")
+        var comps = URLComponents(url: prURL, resolvingAgainstBaseURL: false)
+        comps?.queryItems = [
+            URLQueryItem(name: "_a", value: "files"),
+            URLQueryItem(name: "path", value: change.displayPath),
+        ]
+        return comps?.url ?? prURL
+    }
+
+    func cachedFileContents(for change: ChangeEntry) -> CachedFileContent? {
         guard let comp = activeComparison, changes.contains(change) else { return nil }
         return fileContentCache[fileCacheKey(comparison: comp, change: change)]
     }
 
-    func loadFileContents(for change: ChangeEntry, client: AzureClient) async throws -> CachedFilePair {
+    func loadFileContents(for change: ChangeEntry, client: AzureClient) async throws -> CachedFileContent {
         guard let comp = activeComparison else {
-            return CachedFilePair(original: "", modified: "")
+            return .text(original: "", modified: "")
         }
         guard changes.contains(change) else {
             throw CancellationError()
@@ -268,20 +282,32 @@ final class PullRequestDetailModel {
         let fetchOld = !change.isAdd
         let oldPath = change.originalPath ?? path
 
-        async let newText: String? = fetchNew
-            ? try await newCommit.asyncMap { try await client.fileText(repositoryId: repo, project: project, path: path, commit: $0) } ?? nil
+        async let newDecoded: TextFileCheck.DecodedText? = fetchNew
+            ? try await newCommit.asyncMap { try await client.fileContent(repositoryId: repo, project: project, path: path, commit: $0) } ?? nil
             : nil
-        async let oldText: String? = fetchOld
-            ? try await oldCommit.asyncMap { try await client.fileText(repositoryId: repo, project: project, path: oldPath, commit: $0) } ?? nil
+        async let oldDecoded: TextFileCheck.DecodedText? = fetchOld
+            ? try await oldCommit.asyncMap { try await client.fileContent(repositoryId: repo, project: project, path: oldPath, commit: $0) } ?? nil
             : nil
 
-        let (n, o) = try await (newText, oldText)
-        let pair = CachedFilePair(original: o ?? "", modified: n ?? "")
+        let (n, o) = try await (newDecoded, oldDecoded)
+        let content: CachedFileContent
+        switch (o, n) {
+        case let (.unavailable(r1), .unavailable(r2)):
+            if case .tooLarge = r1 { content = .unavailable(r1) }
+            else if case .tooLarge = r2 { content = .unavailable(r2) }
+            else { content = .unavailable(r2.byteSize >= r1.byteSize ? r2 : r1) }
+        case let (.unavailable(reason), _), let (_, .unavailable(reason)):
+            content = .unavailable(reason)
+        default:
+            let oldText: String = if case let .text(s)? = o { s } else { "" }
+            let newText: String = if case let .text(s)? = n { s } else { "" }
+            content = .text(original: oldText, modified: newText)
+        }
         guard isCurrent(gen), activeComparison == comp, changes.contains(change) else {
             throw CancellationError()
         }
-        fileContentCache[cacheKey] = pair
-        return pair
+        fileContentCache[cacheKey] = content
+        return content
     }
 
     func perform(_ client: AzureClient, _ action: @escaping () async throws -> Void) async {

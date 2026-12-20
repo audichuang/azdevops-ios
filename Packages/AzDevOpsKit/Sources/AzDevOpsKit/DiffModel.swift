@@ -1,5 +1,41 @@
 import Foundation
 
+/// Shared text-file eligibility rules for Code preview, Commit diff, and PR diff:
+/// rejects files over 300 KB, files containing NUL bytes, or invalid UTF-8.
+public enum TextFileCheck: Sendable {
+    public static let maxByteSize: Int64 = 300_000
+
+    public enum UnavailabilityReason: Sendable, Equatable {
+        case tooLarge(byteSize: Int64)
+        case binary(byteSize: Int64)
+
+        public var byteSize: Int64 {
+            switch self {
+            case let .tooLarge(size), let .binary(size): return size
+            }
+        }
+    }
+
+    public enum DecodedText: Sendable, Equatable {
+        case text(String)
+        case unavailable(UnavailabilityReason)
+    }
+
+    public static func decodePlainText(_ data: Data) -> DecodedText {
+        let size = Int64(data.count)
+        guard size <= maxByteSize else { return .unavailable(.tooLarge(byteSize: size)) }
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            return .unavailable(.binary(byteSize: size))
+        }
+        return .text(text)
+    }
+
+    public static func plainText(_ data: Data) -> String? {
+        if case let .text(text) = decodePlainText(data) { return text }
+        return nil
+    }
+}
+
 /// A single styled run within a diff line for inline word-level highlighting.
 public struct DiffWordSegment: Sendable, Hashable {
     public let text: String
@@ -107,11 +143,15 @@ public struct FullFileLine: Identifiable, Sendable, Hashable {
 
 /// Precomputed multi-mode diff representation for inline, side-by-side, and full-file viewing.
 public struct DiffDocument: Sendable, Equatable {
+    public static let defaultMaxDiffLines = 20_000
+    public static let defaultMaxDiffProduct = 25_000_000
+
     public let rawLines: [DiffLine]
     public let inlineSegmentsByLineId: [Int: [DiffWordSegment]]
     public let splitRows: [SplitDiffRow]
     public let fullFileLines: [FullFileLine]
     public let isDeletedFilePreview: Bool
+    public let didSkipLineDiff: Bool
     public let addedCount: Int
     public let removedCount: Int
     public let oldLineCount: Int
@@ -119,14 +159,26 @@ public struct DiffDocument: Sendable, Equatable {
 
     public var hasChanges: Bool { addedCount > 0 || removedCount > 0 }
 
-    public init(old: String, new: String, maxWordDiffLength: Int = 500) {
+    public init(
+        old: String,
+        new: String,
+        maxWordDiffLength: Int = 500,
+        maxDiffLines: Int = DiffDocument.defaultMaxDiffLines,
+        maxDiffProduct: Int = DiffDocument.defaultMaxDiffProduct
+    ) {
         let oldLines = Self.splitLines(old)
         let newLines = Self.splitLines(new)
         self.oldLineCount = oldLines.count
         self.newLineCount = newLines.count
 
-        let raw = Self.computeRawLines(old: oldLines, new: newLines)
+        let (raw, skippedMyers) = Self.computeRawLines(
+            old: oldLines,
+            new: newLines,
+            maxDiffLines: maxDiffLines,
+            maxDiffProduct: maxDiffProduct
+        )
         self.rawLines = raw
+        self.didSkipLineDiff = skippedMyers
 
         var added = 0
         var removed = 0
@@ -173,7 +225,7 @@ public struct DiffDocument: Sendable, Equatable {
                 let right = k < addedRun.count ? addedRun[k] : nil
                 var leftSegs: [DiffWordSegment]?
                 var rightSegs: [DiffWordSegment]?
-                if let l = left, let r = right {
+                if !skippedMyers, let l = left, let r = right {
                     let pair = Self.computeWordHighlights(old: l.text, new: r.text, maxLength: maxWordDiffLength)
                     leftSegs = pair?.0
                     rightSegs = pair?.1
@@ -278,12 +330,17 @@ public struct DiffDocument: Sendable, Equatable {
         return body.components(separatedBy: "\n")
     }
 
-    private static func computeRawLines(old a: [String], new b: [String]) -> [DiffLine] {
+    private static func computeRawLines(
+        old a: [String],
+        new b: [String],
+        maxDiffLines: Int,
+        maxDiffProduct: Int
+    ) -> (lines: [DiffLine], skippedMyers: Bool) {
         if a.isEmpty {
-            return b.enumerated().map { DiffLine(id: $0, kind: .added, oldNumber: nil, newNumber: $0 + 1, text: $1) }
+            return (b.enumerated().map { DiffLine(id: $0, kind: .added, oldNumber: nil, newNumber: $0 + 1, text: $1) }, false)
         }
         if b.isEmpty {
-            return a.enumerated().map { DiffLine(id: $0, kind: .removed, oldNumber: $0 + 1, newNumber: nil, text: $1) }
+            return (a.enumerated().map { DiffLine(id: $0, kind: .removed, oldNumber: $0 + 1, newNumber: nil, text: $1) }, false)
         }
 
         // Trim common prefix and suffix to keep Myers diff fast on large files.
@@ -300,6 +357,7 @@ public struct DiffDocument: Sendable, Equatable {
         var out: [DiffLine] = []
         out.reserveCapacity(max(a.count, b.count))
         var id = 0
+        var skippedMyers = false
 
         for k in 0..<prefix {
             out.append(DiffLine(id: id, kind: .context, oldNumber: k + 1, newNumber: k + 1, text: a[k]))
@@ -310,32 +368,46 @@ public struct DiffDocument: Sendable, Equatable {
         let bMid = Array(b[prefix..<(b.count - suffix)])
 
         if !aMid.isEmpty || !bMid.isEmpty {
-            let diff = bMid.difference(from: aMid)
-            var removed = Set<Int>()
-            var inserted = Set<Int>()
-            for change in diff {
-                switch change {
-                case let .remove(offset, _, _): removed.insert(offset)
-                case let .insert(offset, _, _): inserted.insert(offset)
-                }
-            }
-            var i = 0
-            var j = 0
-            while i < aMid.count || j < bMid.count {
-                if i < aMid.count, removed.contains(i) {
+            let combined = aMid.count + bMid.count
+            let (product, overflow) = aMid.count.multipliedReportingOverflow(by: bMid.count)
+            if combined > maxDiffLines || overflow || product > maxDiffProduct {
+                skippedMyers = true
+                for i in 0..<aMid.count {
                     out.append(DiffLine(id: id, kind: .removed, oldNumber: prefix + i + 1, newNumber: nil, text: aMid[i]))
-                    i += 1
-                } else if j < bMid.count, inserted.contains(j) {
-                    out.append(DiffLine(id: id, kind: .added, oldNumber: nil, newNumber: prefix + j + 1, text: bMid[j]))
-                    j += 1
-                } else if i < aMid.count, j < bMid.count {
-                    out.append(DiffLine(id: id, kind: .context, oldNumber: prefix + i + 1, newNumber: prefix + j + 1, text: bMid[j]))
-                    i += 1
-                    j += 1
-                } else {
-                    break
+                    id += 1
                 }
-                id += 1
+                for j in 0..<bMid.count {
+                    out.append(DiffLine(id: id, kind: .added, oldNumber: nil, newNumber: prefix + j + 1, text: bMid[j]))
+                    id += 1
+                }
+            } else {
+                let diff = bMid.difference(from: aMid)
+                var removed = Set<Int>()
+                var inserted = Set<Int>()
+                for change in diff {
+                    switch change {
+                    case let .remove(offset, _, _): removed.insert(offset)
+                    case let .insert(offset, _, _): inserted.insert(offset)
+                    }
+                }
+                var i = 0
+                var j = 0
+                while i < aMid.count || j < bMid.count {
+                    if i < aMid.count, removed.contains(i) {
+                        out.append(DiffLine(id: id, kind: .removed, oldNumber: prefix + i + 1, newNumber: nil, text: aMid[i]))
+                        i += 1
+                    } else if j < bMid.count, inserted.contains(j) {
+                        out.append(DiffLine(id: id, kind: .added, oldNumber: nil, newNumber: prefix + j + 1, text: bMid[j]))
+                        j += 1
+                    } else if i < aMid.count, j < bMid.count {
+                        out.append(DiffLine(id: id, kind: .context, oldNumber: prefix + i + 1, newNumber: prefix + j + 1, text: bMid[j]))
+                        i += 1
+                        j += 1
+                    } else {
+                        break
+                    }
+                    id += 1
+                }
             }
         }
 
@@ -352,7 +424,7 @@ public struct DiffDocument: Sendable, Equatable {
             id += 1
         }
 
-        return out
+        return (out, skippedMyers)
     }
 
     private static func visibleIndices(count: Int, context: Int, isChanged: (Int) -> Bool) -> [Bool] {
