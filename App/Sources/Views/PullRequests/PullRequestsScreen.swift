@@ -12,14 +12,14 @@ struct PullRequestsScreen: View {
     @State private var status: PullRequestStatusFilter = .active
     @State private var search = ""
     @State private var state: Loadable<[PullRequest]> = .loading
-    @State private var path: [PullRequest] = []
+    @State private var pushedPR: PullRequest?
     @State private var openedLaunchPR = false
 
     private var scope: Scope { fixedScope ?? pickedScope }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            list
+        NavigationStack {
+            Group { list }
                 .navigationTitle(fixedScope?.rawValue ?? "Pull Requests")
                 .navigationBarTitleDisplayMode(.inline)
                 .searchable(text: $search, prompt: "標題、repo、分支")
@@ -32,14 +32,15 @@ struct PullRequestsScreen: View {
                             .padding(.horizontal).padding(.bottom, 6)
                     }
                 }
-                .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
+                .navigationDestination(item: $pushedPR) { PullRequestDetailView(pullRequest: $0).id($0.id) }
         }
         .task(id: router.pendingPullRequestToOpen?.id) {
             guard router.pendingPullRequestToOpen != nil else { return }
-            // Let NavigationSplitView/NavigationStack finish mounting its column before mutating path.
-            try? await Task.sleep(for: .milliseconds(80))
-            guard !Task.isCancelled else { return }
-            consumePendingPullRequest()
+            if state.value != nil {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                consumePendingPullRequest()
+            }
         }
         .onChange(of: router.latestPRMutation) { _, mutation in
             guard let mutation else { return }
@@ -60,8 +61,8 @@ struct PullRequestsScreen: View {
         if case let .loaded(prs) = state, !prs.contains(where: { $0.id == pr.id && $0.repository.id == pr.repository.id }) {
             state = .loaded(([pr] + prs).sorted { $0.creationDate > $1.creationDate })
         }
-        if path.last?.id != pr.id {
-            path = [pr]
+        if pushedPR?.id != pr.id {
+            pushedPR = pr
         }
     }
 
@@ -75,12 +76,16 @@ struct PullRequestsScreen: View {
                 ForEach(groups(shown), id: \.0) { repo, items in
                     Section(repo) {
                         ForEach(items) { pr in
-                            NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) }
-                                .contextMenu {
-                                    Button("複製來源分支名", systemImage: "doc.on.doc") { UIPasteboard.general.string = pr.sourceBranch }
-                                    Button("複製編號", systemImage: "number") { UIPasteboard.general.string = "!\(pr.id)" }
-                                }
-                                .hoverEffect(.highlight)
+                            NavigationLink {
+                                PullRequestDetailView(pullRequest: pr).id(pr.id)
+                            } label: {
+                                PullRequestRow(pr: pr, me: session.myIdentityId)
+                            }
+                            .contextMenu {
+                                Button("複製來源分支名", systemImage: "doc.on.doc") { UIPasteboard.general.string = pr.sourceBranch }
+                                Button("複製編號", systemImage: "number") { UIPasteboard.general.string = "!\(pr.id)" }
+                            }
+                            .hoverEffect(.highlight)
                         }
                     }
                 }
@@ -177,14 +182,15 @@ struct PullRequestsScreen: View {
             let unique = lists.filter { seen.insert("\($0.repository.id)/\($0.id)").inserted }
             let sorted = unique.sorted { $0.creationDate > $1.creationDate }
             state = .loaded(sorted)
-            let updatedPath = path.map { current in sorted.first(where: { $0.id == current.id }) ?? current }
-            if updatedPath != path { path = updatedPath }
+            if router.pendingPullRequestToOpen != nil {
+                consumePendingPullRequest()
+            }
             // Screenshot/automation hook: -openPR <id>
             let args = ProcessInfo.processInfo.arguments
-            if path.isEmpty, !openedLaunchPR, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]),
+            if pushedPR == nil, !openedLaunchPR, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]),
                let pr = unique.first(where: { $0.id == id }) {
                 openedLaunchPR = true
-                path = [pr]
+                pushedPR = pr
             }
         } catch {
             if !(error is CancellationError) { state = .failed(error) }
