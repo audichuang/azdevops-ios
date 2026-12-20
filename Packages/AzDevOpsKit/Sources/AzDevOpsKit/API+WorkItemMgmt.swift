@@ -124,10 +124,16 @@ extension AzureClient {
         var skip = 0
         let pageSize = 200
         while true {
-            let page = try await get(
-                url(base, "_apis/wit/workItems/\(id)/updates", ["$top": String(pageSize), "$skip": String(skip)]),
-                as: ValueList<WorkItemUpdate>.self
-            ).value
+            let page: [WorkItemUpdate]
+            do {
+                page = try await get(
+                    url(base, "_apis/wit/workItems/\(id)/updates", ["$top": String(pageSize), "$skip": String(skip)]),
+                    as: ValueList<WorkItemUpdate>.self
+                ).value
+            } catch {
+                if all.isEmpty || error is CancellationError { throw error }
+                return all.sorted { $0.id < $1.id }
+            }
             all += page
             if page.count < pageSize { return all.sorted { $0.id < $1.id } }
             skip += page.count

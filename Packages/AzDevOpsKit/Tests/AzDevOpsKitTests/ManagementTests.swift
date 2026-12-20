@@ -153,4 +153,35 @@ private func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) thr
         #expect(updates.count == 203)
         #expect(updates.map(\.id) == Array(1...203))
     }
+
+    @Test func workItemUpdatesReturnsPartialSortedOnLaterPageFailureAndThrowsOnFirstPageFailure() async throws {
+        final class FailingPageTransport: Transport, @unchecked Sendable {
+            let failAtSkip: Int
+            init(failAtSkip: Int) { self.failAtSkip = failAtSkip }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = try #require(request.url)
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let skipInt = items.first { $0.name == "$skip" }?.value.flatMap(Int.init) ?? 0
+                if skipInt == failAtSkip {
+                    return (Data(#"{"message":"Service Unavailable"}"#.utf8),
+                            HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!)
+                }
+                let rows: [[String: Any]] = (1...200).reversed().map { ["id": $0, "rev": $0] }
+                let data = try JSONSerialization.data(withJSONObject: ["value": rows])
+                return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        // Page 2 fails with 503: returns sorted partial results from page 1.
+        let page2FailingClient = AzureClient(organization: "o", token: "t", transport: FailingPageTransport(failAtSkip: 200))
+        let partial = try await page2FailingClient.workItemUpdates(42)
+        #expect(partial.count == 200)
+        #expect(partial.map(\.id) == Array(1...200))
+
+        // Page 1 fails with 503: still throws.
+        let page1FailingClient = AzureClient(organization: "o", token: "t", transport: FailingPageTransport(failAtSkip: 0))
+        await #expect(throws: Error.self) {
+            _ = try await page1FailingClient.workItemUpdates(42)
+        }
+    }
 }
