@@ -37,6 +37,18 @@ struct CodeBrowserTests {
         #expect(CodeFolder.parent(of: "/src/a.swift") == "/src")
     }
 
+    @Test func switchingBranchKeepsFolderOnlyWhenAsked() async throws {
+        let repo = try #require(try await demo.repositories().first)
+        let model = CodeBrowser(repo: repo, client: demo, openPath: "Sources/App.swift")
+        await model.reload()
+        let other = try #require(model.branches.first { $0.shortName == "feature/home" })
+        model.choose(other, keepingFolder: true)
+        #expect(model.folder == "/Sources")
+        #expect(model.current?.shortName == "feature/home")
+        model.choose(other)
+        #expect(model.folder == "/")
+    }
+
     @Test func branchAndTagSelectionAndDemoGuard() async throws {
         let repo = try #require(try await demo.repositories().first)
         let model = CodeBrowser(repo: repo, client: demo, openPath: "Sources/App.swift")

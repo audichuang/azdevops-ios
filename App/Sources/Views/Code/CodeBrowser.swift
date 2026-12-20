@@ -110,10 +110,11 @@ final class CodeBrowser {
         }
     }
 
-    func choose(_ ref: GitRef) {
-        if ref != current || folder != "/" { preview = nil }
+    /// keepingFolder: switching branch stays in the same relative folder (and keeps the preview, which the listing re-resolves by path).
+    func choose(_ ref: GitRef, keepingFolder: Bool = false) {
+        if !keepingFolder, ref != current || folder != "/" { preview = nil }
         selection = ref.name
-        folder = "/"
+        if !keepingFolder { folder = "/" }
         requestedPath = nil
     }
 

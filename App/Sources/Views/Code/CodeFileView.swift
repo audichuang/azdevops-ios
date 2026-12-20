@@ -49,6 +49,24 @@ struct CodeFileView: View {
     let ref: GitRef
     let item: GitItem
     @State private var source = false
+    /// The same relative path on another branch (nil until the user switches).
+    @State private var switched: GitItem?
+    @State private var missingOn: GitRef?
+    @Environment(\.dismiss) private var dismiss
+
+    private var shownRef: GitRef { browser.current ?? ref }
+    private var shownItem: GitItem { switched ?? item }
+
+    private func switchBranch(_ target: GitRef) async {
+        let parent = CodeFolder.parent(of: item.path)
+        let items = try? await browser.client.directory(repository: browser.repo.id, path: parent, ref: target)
+        if let found = items?.first(where: { $0.path == item.path && !$0.isFolder }) {
+            switched = found
+            browser.choose(target, keepingFolder: true)
+        } else {
+            missingOn = target
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -59,7 +77,7 @@ struct CodeFileView: View {
                         Text("原始碼").tag(true)
                     }.pickerStyle(.segmented)
                 }
-                FileContents(browser: browser, ref: ref, item: item, source: source)
+                FileContents(browser: browser, ref: shownRef, item: shownItem, source: source)
             }
             .padding()
         }
@@ -67,8 +85,27 @@ struct CodeFileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: browser.repo.link(path: item.path, ref: ref))
+                Menu {
+                    Section("分支") { ForEach(browser.orderedBranches) { target in branchButton(target) } }
+                    if !browser.tags.isEmpty { Section("標籤") { ForEach(browser.tags) { target in branchButton(target) } } }
+                } label: { Label(shownRef.shortName, systemImage: shownRef.isTag ? "tag" : "arrow.triangle.branch") }
+                    .accessibilityLabel("切換分支或標籤，\(shownRef.shortName)")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: browser.repo.link(path: shownItem.path, ref: shownRef))
+            }
+        }
+        .alert("這個檔案在 \(missingOn?.shortName ?? "") 不存在", isPresented: .init(get: { missingOn != nil }, set: { if !$0 { missingOn = nil } })) {
+            Button("前往上層資料夾") { if let target = missingOn { browser.choose(target, keepingFolder: true) }; dismiss() }
+            Button("留在這個分支", role: .cancel) {}
+        } message: { Text(item.path) }
+    }
+}
+
+extension CodeFileView {
+    @ViewBuilder fileprivate func branchButton(_ target: GitRef) -> some View {
+        Button { Task { await switchBranch(target) } } label: {
+            if target == shownRef { Label(target.shortName, systemImage: "checkmark") } else { Text(target.shortName) }
         }
     }
 }

@@ -89,6 +89,9 @@ struct FolderView: View {
                     case .loading: ProgressView().frame(maxWidth: .infinity)
                     case let .failed(error):
                         ErrorBanner(error: error) { Task { await load(ref) } }
+                        if folder != "/" {
+                            Button("\(folder) 在 \(ref.shortName) 可能不存在，回到上一層", systemImage: "arrow.up.left") { navigate(CodeFolder.parent(of: folder)) }
+                        }
                     case let .loaded(directory):
                         ForEach(directory.entries) { entry in
                             Button { open(entry) } label: { row(entry) }.buttonStyle(.plain)
@@ -171,8 +174,8 @@ struct FolderView: View {
 
     private func refButton(_ item: GitRef, _ selected: GitRef) -> some View {
         Button {
-            browser.choose(item)
-            path = wide ? [] : [.folder("/")]
+            browser.choose(item, keepingFolder: true)
+            path = wide ? [] : CodeFolder.ancestors(of: folder).map(CodeRoute.folder)
         } label: {
             let name = item.shortName + (item.name == browser.repo.defaultBranch ? "（預設）" : "")
             if item == selected { Label(name, systemImage: "checkmark") }
