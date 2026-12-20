@@ -2,6 +2,13 @@ import SwiftUI
 import Observation
 import AzDevOpsKit
 
+struct MoveToast: Identifiable, Equatable {
+    let id = UUID()
+    let cardId: Int
+    let columnId: String
+    let text: String
+}
+
 @MainActor @Observable
 final class BoardsModel {
     var projects: [Project] = []
@@ -17,6 +24,9 @@ final class BoardsModel {
     var selectedCard: WorkItem?
     var moveError: String?
     var demoNotice: String?
+    /// Shown after a successful card move so the card that left this column is not just "gone".
+    var moveToast: MoveToast?
+    private var toastTask: Task<Void, Never>?
     var filter = BoardFilter()
     var iterations: [TeamIteration] = []
 
@@ -327,13 +337,16 @@ final class BoardsModel {
         replaceItem(optimistic)
 
         if client.organization == DemoTransport.organization {
-            showDemoNotice("示範資料不會送出變更。")
+            showMoveToast(cardId: cardId, column: column, done: targetDone, note: "示範資料不會送出變更")
             return
         }
 
         do {
             let serverItem = try await client.moveCard(item, board: board, to: column, done: targetDone, lane: lane)
             replaceItem(serverItem)
+            // Azure DevOps assigns an unassigned card to whoever moves it; say so instead of letting it happen silently.
+            let assignedNow = item.assignedTo == nil && serverItem.assignedTo != nil
+            showMoveToast(cardId: cardId, column: column, done: targetDone, note: assignedNow ? "已指派給你" : nil)
         } catch let e as APIError where e.statusCode == 412 {
             if let fresh = try? await client.workItem(item.id) {
                 if content?.items.first(where: { $0.id == item.id }) == optimistic {
@@ -387,6 +400,34 @@ final class BoardsModel {
         items[idx] = updated
         boardState = .loaded(BoardContent(board: current.board, items: items, backlog: current.backlog, childItems: current.childItems))
         if selectedCard?.id == updated.id { selectedCard = updated }
+    }
+
+    func showMoveToast(cardId: Int, column: BoardColumn, done: Bool, note: String?) {
+        let text = Self.moveToastText(cardId: cardId, column: column.name, split: column.isSplit == true, done: done, note: note)
+        moveToast = MoveToast(cardId: cardId, columnId: column.id, text: text)
+        toastTask?.cancel()
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { moveToast = nil }
+        }
+    }
+
+    nonisolated static func moveToastText(cardId: Int, column: String, split: Bool, done: Bool, note: String?) -> String {
+        var text = "#\(cardId) → \(column)"
+        if split { text += done ? "（已完成）" : "（進行中）" }
+        if let note { text += " · \(note)" }
+        return text
+    }
+
+    /// Cards in the column that the active filter or search hides (the WIP badge counts them, the list does not).
+    func hiddenCount(in column: BoardColumn, search: String) -> Int {
+        totalCount(in: column) - cards(in: column, search: search).count
+    }
+
+    nonisolated static func emptyColumnTitle(filterActive: Bool, search: String) -> String {
+        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        if filterActive || searching { return "沒有符合條件的卡片" }
+        return "此欄位沒有卡片"
     }
 
     private func showDemoNotice(_ message: String) {

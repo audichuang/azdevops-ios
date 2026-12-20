@@ -46,25 +46,53 @@ struct BoardsScreen: View {
                             onMove: { cardId, col, done, lane in
                                 await moveCard(cardId: cardId, to: col, done: done, lane: lane)
                             },
-                            onPromptMove: { cardToMove = $0 }
+                            onPromptMove: { cardToMove = $0 },
+                            onClearFilters: { model.filter = BoardFilter(); search = "" }
                         )
                     }
                 }
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(model.selectedBacklog?.name ?? "看板")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "搜尋標題、標籤、負責人")
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    boardPickerBar
+                    // Compact width: WorkScreen already pins its segmented control here, so the scope lives in one title Menu instead.
+                    if isRegular { boardPickerBar } else { compactScopeBar }
                     if model.filter.isActive { activeFilterBar }
                 }
             }
+            // The inspector hangs off the board content, not the view that owns the toolbar: on a regular-width
+            // NavigationStack an outer .inspector swallowed the navigation bar's title, search and toolbar items.
+            .inspector(isPresented: Binding(
+                get: { isRegular && model.selectedCard != nil },
+                set: { if !$0 { model.selectedCard = nil } }
+            )) {
+                if let card = model.selectedCard {
+                    detailView(for: card, isInspector: true)
+                        .inspectorColumnWidth(min: 400, ideal: 500, max: 620)
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(isRegular ? (model.selectedBacklog?.name ?? "看板") : "")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "搜尋標題、標籤、負責人")
             .toolbar { SettingsAvatarButton() }
             .toolbar { boardToolbar }
             .overlay(alignment: .bottom) {
-                if let notice = model.demoNotice {
+                if let toast = model.moveToast {
+                    HStack(spacing: 10) {
+                        Text(toast.text).font(.footnote.weight(.medium)).lineLimit(2)
+                        Button("查看") {
+                            selectedColumnId = toast.columnId
+                            if isRegular, let item = model.content?.items.first(where: { $0.id == toast.cardId }) { model.selectedCard = item }
+                            model.moveToast = nil
+                        }
+                        .font(.footnote.weight(.semibold))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let notice = model.demoNotice {
                     Label(notice, systemImage: "info.circle.fill")
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 14)
@@ -75,15 +103,7 @@ struct BoardsScreen: View {
                 }
             }
             .animation(.snappy, value: model.demoNotice)
-            .inspector(isPresented: Binding(
-                get: { isRegular && model.selectedCard != nil },
-                set: { if !$0 { model.selectedCard = nil } }
-            )) {
-                if let card = model.selectedCard {
-                    detailView(for: card, isInspector: true)
-                        .inspectorColumnWidth(min: 400, ideal: 500, max: 620)
-                }
-            }
+            .animation(.snappy, value: model.moveToast)
         }
         .sheet(item: Binding(
             get: { isRegular ? nil : model.selectedCard },
@@ -178,24 +198,33 @@ struct BoardsScreen: View {
 
     private var filterMenu: some View {
         Menu {
-            Picker("負責人", selection: $model.filter.assignee) {
-                Text("全部").tag(String?.none)
-                Text("未指派").tag(String?.some(BoardFilter.unassigned))
-                ForEach(model.filterOptions { $0.assignedTo?.displayName }, id: \.self) { Text($0).tag(String?.some($0)) }
+            // Nested menus: the group title (and the current choice) stays visible, which flat inline pickers did not show.
+            Menu("負責人：\(model.filter.assignee.map { $0 == BoardFilter.unassigned ? "未指派" : $0 } ?? "全部")") {
+                Picker("負責人", selection: $model.filter.assignee) {
+                    Text("全部").tag(String?.none)
+                    Text("未指派").tag(String?.some(BoardFilter.unassigned))
+                    ForEach(model.filterOptions { $0.assignedTo?.displayName }, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
             }
-            Picker("類型", selection: $model.filter.type) {
-                Text("全部").tag(String?.none)
-                ForEach(model.filterOptions { $0.type }, id: \.self) { Text($0).tag(String?.some($0)) }
+            Menu("類型：\(model.filter.type ?? "全部")") {
+                Picker("類型", selection: $model.filter.type) {
+                    Text("全部").tag(String?.none)
+                    ForEach(model.filterOptions { $0.type }, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
             }
-            Picker("標籤", selection: $model.filter.tag) {
-                Text("全部").tag(String?.none)
-                ForEach(model.filterTags, id: \.self) { Text($0).tag(String?.some($0)) }
+            Menu("標籤：\(model.filter.tag ?? "全部")") {
+                Picker("標籤", selection: $model.filter.tag) {
+                    Text("全部").tag(String?.none)
+                    ForEach(model.filterTags, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
             }
             if !model.iterations.isEmpty {
-                Picker("疊代", selection: $model.filter.iterationPath) {
-                    Text("全部").tag(String?.none)
-                    ForEach(model.iterations) { it in
-                        Text(it.frame == .current ? it.name + "（目前）" : it.name).tag(String?.some(it.path))
+                Menu("疊代：\(model.filter.iterationPath.flatMap { p in model.iterations.first { $0.path == p }?.name } ?? "全部")") {
+                    Picker("疊代", selection: $model.filter.iterationPath) {
+                        Text("全部").tag(String?.none)
+                        ForEach(model.iterations) { it in
+                            Text(it.frame == .current ? it.name + "（目前）" : it.name).tag(String?.some(it.path))
+                        }
                     }
                 }
             }
@@ -212,7 +241,7 @@ struct BoardsScreen: View {
                 chip("square.stack", model.filter.type) { model.filter.type = nil }
                 chip("tag", model.filter.tag) { model.filter.tag = nil }
                 chip("calendar", model.filter.iterationPath.flatMap { p in model.iterations.first { $0.path == p }?.name ?? p }) { model.filter.iterationPath = nil }
-                Button("清除") { model.filter = BoardFilter() }.font(.caption.weight(.semibold))
+                Button("清除") { model.filter = BoardFilter() }.font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 32).contentShape(.rect)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
         }
@@ -297,6 +326,62 @@ struct BoardsScreen: View {
         }
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// iPhone / narrow iPad: one "Team · Level" Menu row replaces the three-chip bar.
+    private var compactScopeBar: some View {
+        HStack { compactScopeMenu; Spacer(minLength: 0) }
+            .padding(.horizontal, 16).padding(.vertical, 4)
+            .background(.bar)
+    }
+
+    private var compactScopeMenu: some View {
+        let title = [model.selectedTeam?.name, model.selectedBacklog?.name].compactMap { $0 }.joined(separator: " · ")
+        return Menu {
+            if model.projects.count > 1 {
+                Menu("專案：\(model.selectedProject?.name ?? "")") {
+                    scopeItems(model.projects, selectedId: model.selectedProject?.id, label: \.name) { project in
+                        guard let client = session.client else { return }
+                        model.runSelection { await model.selectProject(project, client: client); syncSelectedColumn() }
+                    }
+                }
+            }
+            if !model.teams.isEmpty {
+                Menu("團隊：\(model.selectedTeam?.name ?? "")") {
+                    scopeItems(model.teams, selectedId: model.selectedTeam?.id, label: \.name) { team in
+                        guard let client = session.client else { return }
+                        model.runSelection { await model.selectTeam(team, client: client); syncSelectedColumn() }
+                    }
+                }
+            }
+            if !model.backlogs.isEmpty {
+                Menu("層級：\(model.selectedBacklog?.name ?? "")") {
+                    scopeItems(model.backlogs, selectedId: model.selectedBacklog?.id, label: \.name) { backlog in
+                        guard let client = session.client else { return }
+                        model.runSelection { await model.selectBacklog(backlog, client: client); syncSelectedColumn() }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "person.2").font(.caption)
+                Text(title.isEmpty ? "看板" : title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 36)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("切換團隊與層級，目前是 \(title)")
+    }
+
+    @ViewBuilder private func scopeItems<Item: Identifiable>(
+        _ items: [Item], selectedId: Item.ID?, label: KeyPath<Item, String>, onSelect: @escaping (Item) -> Void
+    ) -> some View {
+        ForEach(items) { item in
+            Button { onSelect(item) } label: {
+                if item.id == selectedId { Label(item[keyPath: label], systemImage: "checkmark") } else { Text(item[keyPath: label]) }
+            }
+        }
     }
 
     private func pickerMenu<Item: Identifiable>(
@@ -652,6 +737,7 @@ private struct CompactBoardView: View {
     let onRefresh: () async -> Void
     let onMove: (Int, BoardColumn, Bool, BoardRow?) async -> Void
     let onPromptMove: (WorkItem) -> Void
+    let onClearFilters: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -665,7 +751,8 @@ private struct CompactBoardView: View {
                         search: search,
                         onRefresh: onRefresh,
                         onMove: onMove,
-                        onPromptMove: onPromptMove
+                        onPromptMove: onPromptMove,
+                        onClearFilters: onClearFilters
                     )
                     .tag(column.id)
                 }
@@ -721,6 +808,7 @@ private struct CompactColumnPage: View {
     let onRefresh: () async -> Void
     let onMove: (Int, BoardColumn, Bool, BoardRow?) async -> Void
     let onPromptMove: (WorkItem) -> Void
+    let onClearFilters: () -> Void
 
     private struct CardSection: Identifiable {
         let id: String
@@ -775,17 +863,30 @@ private struct CompactColumnPage: View {
             ForEach(currentSections) { section in
                 Section {
                     ForEach(section.items) { item in
-                        Button {
-                            model.selectedCard = item
-                        } label: {
-                            BoardCardView(
-                                item: item,
-                                typeColor: model.typeColor(for: item.type),
-                                typeSymbol: model.typeSymbol(for: item.type),
-                                childProgress: model.childProgress(for: item)
-                            )
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Button {
+                                model.selectedCard = item
+                            } label: {
+                                BoardCardView(
+                                    item: item,
+                                    typeColor: model.typeColor(for: item.type),
+                                    typeSymbol: model.typeSymbol(for: item.type),
+                                    childProgress: model.childProgress(for: item)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            // Always-visible entry: the swipe competes with the page swipe between columns.
+                            Button { onPromptMove(item) } label: {
+                                Label("移動", systemImage: "arrow.right.square")
+                                    .font(.footnote.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 36)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel("移動 #\(item.id)")
                         }
-                        .buttonStyle(.plain)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -833,10 +934,17 @@ private struct CompactColumnPage: View {
         .refreshable { await onRefresh() }
         .overlay {
             if currentSections.isEmpty {
-                ContentUnavailableView(
-                    search.isEmpty ? "此欄位沒有卡片" : "找不到符合的卡片",
-                    systemImage: "rectangle.dashed"
-                )
+                let hidden = model.hiddenCount(in: column, search: search)
+                let filtering = model.filter.isActive || !search.trimmingCharacters(in: .whitespaces).isEmpty
+                ContentUnavailableView {
+                    Label(BoardsModel.emptyColumnTitle(filterActive: model.filter.isActive, search: search), systemImage: "rectangle.dashed")
+                } description: {
+                    if filtering && hidden > 0 {
+                        Text("符合 0 張；這欄實際有 \(hidden) 張被篩選或搜尋隱藏\(column.itemLimit.map { "（WIP 上限 \($0)）" } ?? "")。")
+                    }
+                } actions: {
+                    if filtering { Button("清除篩選", action: onClearFilters).buttonStyle(.borderedProminent) }
+                }
             }
         }
     }

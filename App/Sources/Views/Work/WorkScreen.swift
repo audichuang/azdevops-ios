@@ -13,21 +13,21 @@ struct WorkScreen: View {
 
     var body: some View {
         NavigationStack {
-            content
-                .id(current)
-                .task {
-                    // Launch hooks (-tab workitems / -openQuery / -openSprint) pick the iPhone segment.
-                    guard fixed == nil, case let .work(mode)? = router.selection else { return }
-                    picked = mode == .recent ? .assigned : mode
+            // A real stack, not a safeAreaInset: the board's own pinned bars did not inherit the parent's inset and ended up underneath.
+            VStack(spacing: 0) {
+                if fixed == nil {
+                    Picker("檢視", selection: $picked) { ForEach(Self.pickerModes, id: \.0) { Text($0.1).tag($0.0) } }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal).padding(.vertical, 6)
+                        .background(.bar)
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if fixed == nil {
-                        Picker("檢視", selection: $picked) { ForEach(Self.pickerModes, id: \.0) { Text($0.1).tag($0.0) } }
-                            .pickerStyle(.segmented)
-                            .padding(.horizontal).padding(.vertical, 6)
-                            .background(.bar)
-                    }
-                }
+                content.id(current)
+            }
+            .task {
+                // Launch hooks (-tab workitems / -openQuery / -openSprint) pick the iPhone segment.
+                guard fixed == nil, case let .work(mode)? = router.selection else { return }
+                picked = mode == .recent ? .assigned : mode
+            }
         }
     }
 
