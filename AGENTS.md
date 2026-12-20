@@ -1,11 +1,25 @@
-# Az DevOps (native SwiftUI)
+# Bluedeck (Azure DevOps client, native SwiftUI)
 
-SwiftUI rewrite of the Flutter app PurpleSoftSrl/azure_devops_app (MIT). Cloud Azure DevOps only, PAT only.
+iPhone + iPad client for cloud Azure DevOps, PAT sign-in only. Rewrite of the Flutter app PurpleSoftSrl/azure_devops_app (MIT); don't push anything upstream. Display name is Bluedeck; the Xcode project, scheme and bundle id keep the old AzDevOps name.
 
-- Generate the project: `xcodegen generate` (the .xcodeproj is not committed).
-- `App/Resources/Renderer` is built from `web/` with `cd web && npm install && node build.mjs`. It is committed so Xcode builds need no npm. Rebuild and commit it after any change in `web/src`.
-- Demo mode: launch with `-demo`. All data comes from `DemoTransport` and writes are no-ops. Screenshot hooks: `-openPR <id>`, `-scrollBottom`.
-- Kit tests: `cd Packages/AzDevOpsKit && heavy -- swift test`.
-- TestFlight: ASC app 6849569680, bundle com.audichuang.azdevops, team 37HFR5V2JJ, internal group 自己. Build number from `tf next-build --app 6849569680`; marketing version must stay above 3.9.0.
-- Never write `/multilineFieldsFormat` on a work item: converting a field from HTML to Markdown is one-way. Save fields in the format they already have.
-- Test write operations only against a throwaway org, never a company org.
+## Build and check
+- `xcodegen generate` first: the .xcodeproj is generated, not committed.
+- `App/Resources/Renderer` is built from `web/` (`cd web && npm install && node build.mjs`) and committed so Xcode needs no npm. Rebuild and commit it after any change in `web/src`.
+- Kit tests: `cd Packages/AzDevOpsKit && heavy -- swift test`. App tests: `xcodebuild test -scheme AzDevOps -only-testing:AzDevOpsTests` (wrap in `heavy --`).
+- UI changes are checked by driving the simulator: `axe` (describe-ui / tap / type / screenshot) plus the launch arguments below. Simulator names start with `AzDevOps-`; only use those.
+
+## Launch arguments (App/Sources)
+- `-demo`: all data from `DemoTransport`, writes do nothing.
+- Live account without the login screen: `SIMCTL_CHILD_AZ_DEBUG_ORG=<org> SIMCTL_CHILD_AZ_DEBUG_PAT=<pat> xcrun simctl launch …`; never put the PAT in argv or a file.
+- Deep links for screenshots: `-tab`, `-openPR`, `-prTab`, `-openRepo`, `-openPath`, `-openBranch`, `-openWorkItem`, `-openProject`, `-openCard`, `-scrollBottom`, `-debugWidth <pt>` (340 = iPhone-width, 688 = iPad half split).
+
+## Hard rules
+- Never write `/multilineFieldsFormat` on an existing work item: HTML → Markdown is one-way. Setting Markdown when creating a new item is fine.
+- Every work item field PATCH carries `PatchOp.test(rev:)` so concurrent edits fail instead of overwriting.
+- The PAT is only sent to hosts that pass `AzureClient.isAzureHost`.
+- Test write operations only in the throwaway org (name and PAT: 1Password Agent vault, item azure-devops-test-pat), never a company org.
+- iPad layout is one fixed sidebar plus at most one content column; a deeper level expands inside the sidebar, never as a third column (the user rejected stacked columns).
+
+## Release
+- TestFlight: ASC app 6849569680, internal group 自己. `BUILD_NUMBER=<tf next-build --app 6849569680> heavy -- ./scripts/testflight.sh`, then `tf verify`; it usually stops at step 4 and needs `tf distribute` once.
+- Shipping to the internal group needs no extra approval; external TestFlight review or App Store needs the user first.
