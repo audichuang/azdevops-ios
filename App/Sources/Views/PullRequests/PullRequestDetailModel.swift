@@ -26,6 +26,7 @@ final class PullRequestDetailModel {
     private var fileContentCache: [String: CachedFileContent] = [:]
     private var detailGen = 0
     private var changesGen = 0
+    private var pendingComparison: IterationComparison?
 
     init(pr: PullRequest, defaults: UserDefaults = .standard) {
         self.pr = pr
@@ -153,6 +154,7 @@ final class PullRequestDetailModel {
         let dGen = detailGen
         changesGen += 1
         let cGen = changesGen
+        pendingComparison = nil
         organizationKey = client.organization
         error = nil
         defer {
@@ -217,13 +219,21 @@ final class PullRequestDetailModel {
     }
 
     func selectComparison(_ comparison: IterationComparison, client: AzureClient) async {
-        guard comparison != activeComparison else { return }
+        guard comparison != (pendingComparison ?? activeComparison) else { return }
+        if comparison == activeComparison {
+            changesGen += 1
+            pendingComparison = nil
+            loadingChanges = false
+            return
+        }
         changesGen += 1
         let cGen = changesGen
+        pendingComparison = comparison
         organizationKey = client.organization
         loadingChanges = true
         defer {
             if changesGen == cGen {
+                pendingComparison = nil
                 loadingChanges = false
             }
         }
