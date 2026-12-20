@@ -1,0 +1,413 @@
+{
+ "count": 7,
+ "value": [
+  {
+   "id": 1,
+   "workItemId": 2,
+   "rev": 1,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-19T22:55:31.16Z",
+   "fields": {
+    "System.Id": {
+     "newValue": 2
+    },
+    "System.AreaId": {
+     "newValue": 6
+    },
+    "System.NodeName": {
+     "newValue": "Mobile App"
+    },
+    "System.AreaLevel1": {
+     "newValue": "Mobile App"
+    },
+    "System.Rev": {
+     "newValue": 1
+    },
+    "System.AuthorizedDate": {
+     "newValue": "2026-12-19T22:55:30.943Z"
+    },
+    "System.RevisedDate": {
+     "newValue": "2026-12-19T22:55:31.16Z"
+    },
+    "System.IterationId": {
+     "newValue": 6
+    },
+    "System.IterationLevel1": {
+     "newValue": "Mobile App"
+    },
+    "System.WorkItemType": {
+     "newValue": "User Story"
+    },
+    "System.State": {
+     "newValue": "New"
+    },
+    "System.Reason": {
+     "newValue": "New"
+    },
+    "System.AssignedTo": {
+     "newValue": {
+      "displayName": "Test User",
+      "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+      "id": "11111111-2222-4333-8444-555555555555",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     }
+    },
+    "System.CreatedDate": {
+     "newValue": "2026-12-19T22:55:30.943Z"
+    },
+    "System.CreatedBy": {
+     "newValue": {
+      "displayName": "Test User",
+      "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+      "id": "11111111-2222-4333-8444-555555555555",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     }
+    },
+    "System.ChangedDate": {
+     "newValue": "2026-12-19T22:55:30.943Z"
+    },
+    "System.ChangedBy": {
+     "newValue": {
+      "displayName": "Test User",
+      "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+      "id": "11111111-2222-4333-8444-555555555555",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     }
+    },
+    "System.AuthorizedAs": {
+     "newValue": {
+      "displayName": "Test User",
+      "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+      "id": "11111111-2222-4333-8444-555555555555",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     }
+    },
+    "System.PersonId": {
+     "newValue": 329822226
+    },
+    "System.Watermark": {
+     "newValue": 3
+    },
+    "System.IsDeleted": {
+     "newValue": false
+    },
+    "System.CommentCount": {
+     "newValue": 0
+    },
+    "System.TeamProject": {
+     "newValue": "Mobile App"
+    },
+    "System.AreaPath": {
+     "newValue": "Mobile App"
+    },
+    "System.IterationPath": {
+     "newValue": "Mobile App"
+    },
+    "System.Title": {
+     "newValue": "Biometric unlock"
+    },
+    "System.BoardColumnDone": {
+     "newValue": false
+    },
+    "Microsoft.VSTS.Scheduling.StoryPoints": {
+     "newValue": 8.0
+    },
+    "Microsoft.VSTS.Common.Priority": {
+     "newValue": 2
+    },
+    "Microsoft.VSTS.Common.ValueArea": {
+     "newValue": "Business"
+    },
+    "WEF_2D432339971844558DDA05D4F7174EF9_System.ExtensionMarker": {
+     "newValue": true
+    },
+    "WEF_2D432339971844558DDA05D4F7174EF9_Kanban.Column.Done": {
+     "newValue": false
+    },
+    "System.Description": {
+     "newValue": "## Goal\n\nImplement the **feature** end to end.\n\n- [x] Design\n- [ ] Build\n- [ ] Ship\n\n| Step | Owner |\n|---|---|\n| Build | Mei |\n\n```swift\nlet x = 1\n```\n"
+    },
+    "Microsoft.VSTS.Common.AcceptanceCriteria": {
+     "newValue": "- [ ] Works on iPhone\n- [ ] Works on iPad\n- [x] Tracked in boards"
+    },
+    "System.BoardColumn": {
+     "newValue": "New"
+    },
+    "Microsoft.VSTS.Common.StateChangeDate": {
+     "newValue": "2026-12-19T22:55:30.943Z"
+    },
+    "WEF_2D432339971844558DDA05D4F7174EF9_Kanban.Column": {
+     "newValue": "New"
+    },
+    "System.Tags": {
+     "newValue": "auth; security"
+    }
+   }
+  },
+  {
+   "id": 2,
+   "workItemId": 2,
+   "rev": 2,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-19T22:55:36.507Z",
+   "fields": {
+    "System.Rev": {
+     "oldValue": 1,
+     "newValue": 2
+    },
+    "System.AuthorizedDate": {
+     "oldValue": "2026-12-19T22:55:30.943Z",
+     "newValue": "2026-12-19T22:55:31.16Z"
+    },
+    "System.RevisedDate": {
+     "oldValue": "2026-12-19T22:55:31.16Z",
+     "newValue": "2026-12-19T22:55:36.507Z"
+    },
+    "System.State": {
+     "oldValue": "New",
+     "newValue": "Active"
+    },
+    "System.Reason": {
+     "oldValue": "New",
+     "newValue": "Implementation started"
+    },
+    "System.ChangedDate": {
+     "oldValue": "2026-12-19T22:55:30.943Z",
+     "newValue": "2026-12-19T22:55:31.16Z"
+    },
+    "System.Watermark": {
+     "oldValue": 3,
+     "newValue": 4
+    },
+    "System.BoardColumn": {
+     "oldValue": "New",
+     "newValue": "Active"
+    },
+    "Microsoft.VSTS.Common.StateChangeDate": {
+     "oldValue": "2026-12-19T22:55:30.943Z",
+     "newValue": "2026-12-19T22:55:31.16Z"
+    },
+    "Microsoft.VSTS.Common.ActivatedDate": {
+     "newValue": "2026-12-19T22:55:31.16Z"
+    },
+    "Microsoft.VSTS.Common.ActivatedBy": {
+     "newValue": {
+      "displayName": "Test User",
+      "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+      "id": "11111111-2222-4333-8444-555555555555",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     }
+    },
+    "WEF_2D432339971844558DDA05D4F7174EF9_Kanban.Column": {
+     "oldValue": "New",
+     "newValue": "Active"
+    }
+   }
+  },
+  {
+   "id": 3,
+   "workItemId": 2,
+   "rev": 2,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-19T22:55:34.19Z",
+   "relations": {
+    "added": [
+     {
+      "rel": "System.LinkTypes.Hierarchy-Forward",
+      "url": "https://dev.azure.com/contoso/32f46819-e73c-4a67-a69a-db5fbdf8e05a/_apis/wit/workItems/10",
+      "attributes": {
+       "isLocked": false,
+       "name": "Child"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 4,
+   "workItemId": 2,
+   "rev": 2,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-19T22:55:34.553Z",
+   "relations": {
+    "added": [
+     {
+      "rel": "System.LinkTypes.Hierarchy-Forward",
+      "url": "https://dev.azure.com/contoso/32f46819-e73c-4a67-a69a-db5fbdf8e05a/_apis/wit/workItems/11",
+      "attributes": {
+       "isLocked": false,
+       "name": "Child"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 5,
+   "workItemId": 2,
+   "rev": 3,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-19T22:55:36.653Z",
+   "fields": {
+    "System.Rev": {
+     "oldValue": 2,
+     "newValue": 3
+    },
+    "System.AuthorizedDate": {
+     "oldValue": "2026-12-19T22:55:31.16Z",
+     "newValue": "2026-12-19T22:55:36.507Z"
+    },
+    "System.RevisedDate": {
+     "oldValue": "2026-12-19T22:55:36.507Z",
+     "newValue": "2026-12-19T22:55:36.653Z"
+    },
+    "System.ChangedDate": {
+     "oldValue": "2026-12-19T22:55:31.16Z",
+     "newValue": "2026-12-19T22:55:36.507Z"
+    },
+    "System.Watermark": {
+     "oldValue": 4,
+     "newValue": 31
+    },
+    "System.CommentCount": {
+     "oldValue": 0,
+     "newValue": 1
+    },
+    "System.History": {
+     "newValue": "Started on this. See **PR** !1 and the [docs](https://learn.microsoft.com).\n\n- [ ] confirm copy\n- [x] pick icons"
+    }
+   }
+  },
+  {
+   "id": 6,
+   "workItemId": 2,
+   "rev": 4,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "2026-12-20T00:44:59.95Z",
+   "fields": {
+    "System.Rev": {
+     "oldValue": 3,
+     "newValue": 4
+    },
+    "System.AuthorizedDate": {
+     "oldValue": "2026-12-19T22:55:36.507Z",
+     "newValue": "2026-12-19T22:55:36.653Z"
+    },
+    "System.RevisedDate": {
+     "oldValue": "2026-12-19T22:55:36.653Z",
+     "newValue": "2026-12-20T00:44:59.95Z"
+    },
+    "System.ChangedDate": {
+     "oldValue": "2026-12-19T22:55:36.507Z",
+     "newValue": "2026-12-19T22:55:36.653Z"
+    },
+    "System.Watermark": {
+     "oldValue": 31,
+     "newValue": 32
+    },
+    "System.CommentCount": {
+     "oldValue": 1,
+     "newValue": 2
+    },
+    "System.History": {
+     "oldValue": "Started on this. See **PR** !1 and the [docs](https://learn.microsoft.com).\n\n- [ ] confirm copy\n- [x] pick icons",
+     "newValue": "@<11111111-2222-4333-8444-555555555555> can you review the `LocalAuthentication` usage?\n\n```swift\nlet ctx = LAContext()\n```"
+    }
+   }
+  },
+  {
+   "id": 7,
+   "workItemId": 2,
+   "rev": 5,
+   "revisedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "url": "https://spsprodsea3.vssps.visualstudio.com/A81cfca91-8f47-4c25-8127-241d9652ac88/_apis/Identities/11111111-2222-4333-8444-555555555555",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "revisedDate": "9999-01-01T00:00:00Z",
+   "fields": {
+    "System.Rev": {
+     "oldValue": 4,
+     "newValue": 5
+    },
+    "System.AuthorizedDate": {
+     "oldValue": "2026-12-19T22:55:36.653Z",
+     "newValue": "2026-12-20T00:44:59.95Z"
+    },
+    "System.RevisedDate": {
+     "oldValue": "2026-12-20T00:44:59.95Z",
+     "newValue": "9999-01-01T00:00:00Z"
+    },
+    "System.IterationId": {
+     "oldValue": 6,
+     "newValue": 7
+    },
+    "System.IterationPath": {
+     "oldValue": "Mobile App",
+     "newValue": "Mobile App\\Iteration 1"
+    },
+    "System.IterationLevel2": {
+     "newValue": "Iteration 1"
+    },
+    "System.ChangedDate": {
+     "oldValue": "2026-12-19T22:55:36.653Z",
+     "newValue": "2026-12-20T00:44:59.95Z"
+    },
+    "System.Watermark": {
+     "oldValue": 32,
+     "newValue": 110
+    }
+   }
+  }
+ ]
+}

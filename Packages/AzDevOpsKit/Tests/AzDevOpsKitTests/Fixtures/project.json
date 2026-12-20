@@ -1,0 +1,24 @@
+{
+ "id": "32f46819-e73c-4a67-a69a-db5fbdf8e05a",
+ "name": "Mobile App",
+ "description": "Mobile App test project",
+ "state": "wellFormed",
+ "capabilities": {
+  "processTemplate": {
+   "templateName": "Agile",
+   "templateTypeId": "adcc42ab-9882-485e-a3ed-7678f01f66bc"
+  },
+  "versioncontrol": {
+   "sourceControlType": "Git",
+   "gitEnabled": "True",
+   "tfvcEnabled": "False"
+  }
+ },
+ "revision": 26,
+ "visibility": "private",
+ "defaultTeam": {
+  "id": "201d3a0d-52b2-4402-aaf8-bbc977d966e0",
+  "name": "Mobile App Team"
+ },
+ "lastUpdateTime": "2026-12-19T22:52:57.75Z"
+}

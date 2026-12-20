@@ -1,0 +1,58 @@
+{
+ "workItemRelations": [
+  {
+   "rel": null,
+   "source": null,
+   "target": {
+    "id": 1,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/1"
+   }
+  },
+  {
+   "rel": "System.LinkTypes.Hierarchy-Forward",
+   "source": {
+    "id": 1,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/1"
+   },
+   "target": {
+    "id": 9,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/9"
+   }
+  },
+  {
+   "rel": null,
+   "source": null,
+   "target": {
+    "id": 2,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/2"
+   }
+  },
+  {
+   "rel": "System.LinkTypes.Hierarchy-Forward",
+   "source": {
+    "id": 2,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/2"
+   },
+   "target": {
+    "id": 10,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/10"
+   }
+  },
+  {
+   "rel": null,
+   "source": null,
+   "target": {
+    "id": 3,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/3"
+   }
+  },
+  {
+   "rel": null,
+   "source": null,
+   "target": {
+    "id": 4,
+    "url": "https://dev.azure.com/contoso/_apis/wit/workItems/4"
+   }
+  }
+ ]
+}

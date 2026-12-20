@@ -279,14 +279,17 @@ enum DemoData {
                 "System.Id": r.0, "System.Title": r.1, "System.WorkItemType": r.2, "System.State": r.3, "System.BoardColumn": r.4,
                 "WEF_1_Kanban.Column": r.4, "WEF_1_Kanban.Column.Done": i == 6, "System.Tags": r.6, "System.TeamProject": "Contoso App",
                 "System.AssignedTo": person(i % 4), "System.CommentCount": i, "System.ChangedDate": date(Double(i * 3)),
-                "Microsoft.VSTS.Common.Priority": (i % 3) + 1, "System.AreaPath": "Contoso App", "System.IterationPath": "Contoso App\\Sprint 12",
+                "Microsoft.VSTS.Common.Priority": (i % 3) + 1, "System.AreaPath": "Contoso App", "System.IterationPath": "Contoso App\\" + (i >= 5 ? "Sprint 11" : "Sprint 12"),
                 "System.CreatedBy": person((i + 2) % 4), "System.CreatedDate": date(Double(100 + i)),
             ]
             if let p = r.5 { f["Microsoft.VSTS.Scheduling.StoryPoints"] = p }
             if i == 2 { f["WEF_1_Kanban.Lane"] = "Expedite" }
             f["System.Description"] = i == 1 ? markdownSample : "<p>Legacy <b>HTML</b> description with a <a href=\"https://dev.azure.com/contoso-demo/Contoso%20App/_workitems/edit/1401\">link</a>.</p><ul><li>one</li><li>two</li></ul>"
             f["Microsoft.VSTS.Common.AcceptanceCriteria"] = "- [ ] Works on iPhone\n- [x] Works on iPad"
-            return ["id": r.0, "rev": 3, "fields": f, "multilineFieldsFormat": i == 1 ? ["System.Description": "Markdown", "Microsoft.VSTS.Common.AcceptanceCriteria": "Markdown"] : ["Microsoft.VSTS.Common.AcceptanceCriteria": "Markdown"]] as [String: Any]
+            var rels: [[String: Any]] = []
+            if r.0 == 1402 { rels = [1403, 1407].map { ["rel": "System.LinkTypes.Hierarchy-Forward", "url": "https://dev.azure.com/contoso-demo/_apis/wit/workItems/\($0)", "attributes": ["name": "Child"]] } }
+            if r.0 == 1403 || r.0 == 1407 { rels = [["rel": "System.LinkTypes.Hierarchy-Reverse", "url": "https://dev.azure.com/contoso-demo/_apis/wit/workItems/1402", "attributes": ["name": "Parent"]]] }
+            return ["id": r.0, "rev": 3, "fields": f, "relations": rels, "multilineFieldsFormat": i == 1 ? ["System.Description": "Markdown", "Microsoft.VSTS.Common.AcceptanceCriteria": "Markdown"] : ["Microsoft.VSTS.Common.AcceptanceCriteria": "Markdown"]] as [String: Any]
         }
     }()
 

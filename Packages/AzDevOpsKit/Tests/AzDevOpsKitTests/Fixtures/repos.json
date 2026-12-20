@@ -1,0 +1,15 @@
+{
+ "value": [
+  {
+   "id": "03abecee-c267-4566-b57a-e7f95a3fd07c",
+   "name": "Mobile App",
+   "defaultBranch": "refs/heads/main",
+   "size": 1407,
+   "remoteUrl": "https://contoso@dev.azure.com/contoso/Mobile%20App/_git/Mobile%20App",
+   "sshUrl": "git@ssh.dev.azure.com:v3/contoso/Mobile%20App/Mobile%20App",
+   "webUrl": "https://dev.azure.com/contoso/Mobile%20App/_git/Mobile%20App",
+   "isDisabled": false,
+   "isInMaintenance": false
+  }
+ ]
+}

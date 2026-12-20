@@ -1,0 +1,135 @@
+{
+ "count": 2,
+ "value": [
+  {
+   "id": "f4e4b25e-8ce0-4bdd-98f1-0e0389d44dfd",
+   "name": "My Queries",
+   "path": "My Queries",
+   "createdBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "createdDate": "2026-12-20T00:44:19.06Z",
+   "lastModifiedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "lastModifiedDate": "2026-12-20T00:44:19.06Z",
+   "isFolder": true,
+   "hasChildren": true,
+   "children": [
+    {
+     "id": "ded336cf-4390-440f-82b0-ee45855e98e8",
+     "name": "我的進行中項目",
+     "path": "My Queries/我的進行中項目",
+     "createdBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "createdDate": "2026-12-20T00:45:02.903Z",
+     "lastModifiedBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "lastModifiedDate": "2026-12-20T00:45:02.903Z",
+     "queryType": "flat",
+     "isPublic": false
+    }
+   ],
+   "isPublic": false
+  },
+  {
+   "id": "adbb68cf-6e2e-44d8-8b36-7814b7db99e1",
+   "name": "Shared Queries",
+   "path": "Shared Queries",
+   "createdDate": "2026-12-20T00:44:18.68Z",
+   "lastModifiedBy": {
+    "id": "11111111-2222-4333-8444-555555555555",
+    "name": "Test User <test.user@example.com>",
+    "displayName": "Test User",
+    "uniqueName": "test.user@example.com",
+    "descriptor": "msa.REDACTED"
+   },
+   "lastModifiedDate": "2026-12-20T00:44:18.68Z",
+   "isFolder": true,
+   "hasChildren": true,
+   "children": [
+    {
+     "id": "dd06e89a-1387-4631-bd32-b6270e1964c5",
+     "name": "Stories and Tasks",
+     "path": "Shared Queries/Stories and Tasks",
+     "createdBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "createdDate": "2026-12-20T00:45:03.313Z",
+     "lastModifiedBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "lastModifiedDate": "2026-12-20T00:45:03.313Z",
+     "queryType": "oneHop",
+     "isPublic": true,
+     "lastExecutedBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "lastExecutedDate": "2026-12-20T00:45:28.23Z"
+    },
+    {
+     "id": "8cbc37c5-5fef-4eb7-91c2-77f5de6bb324",
+     "name": "Open Bugs",
+     "path": "Shared Queries/Open Bugs",
+     "createdBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "createdDate": "2026-12-20T00:45:03.117Z",
+     "lastModifiedBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "lastModifiedDate": "2026-12-20T00:45:03.117Z",
+     "queryType": "flat",
+     "isPublic": true,
+     "lastExecutedBy": {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "Test User <test.user@example.com>",
+      "displayName": "Test User",
+      "uniqueName": "test.user@example.com",
+      "descriptor": "msa.REDACTED"
+     },
+     "lastExecutedDate": "2026-12-20T00:45:28.07Z"
+    }
+   ],
+   "isPublic": true
+  }
+ ]
+}

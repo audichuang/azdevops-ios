@@ -24,6 +24,20 @@ public struct DemoTransport: Transport {
         else if path.hasSuffix("/git/pullrequests") { body = ["value": DemoData.pullRequests] }
         else if let id = path.firstMatch(of: #/pullrequests/(\d+)$/#).map({ Int($0.1)! }) { body = DemoData.pullRequests.first { ($0["pullRequestId"] as? Int) == id } ?? [:] }
         else if path.hasSuffix("/policy/evaluations") { body = ["value": DemoData.policies] }
+        else if path.contains("/teamsettings/iterations/") { body = ["workItemRelations": DemoData.workItems.map { ["rel": NSNull(), "source": NSNull(), "target": ["id": $0["id"]!]] }] }
+        else if path.hasSuffix("/teamsettings/iterations") { body = ["value": DemoData.teamIterations] }
+        else if path.hasSuffix("/classificationnodes") { body = ["value": DemoData.classification] }
+        else if path.hasSuffix("/wit/tags") { body = ["value": DemoData.tags] }
+        else if path.hasSuffix("/wit/queries") { body = ["value": DemoData.queries] }
+        else if let m = path.firstMatch(of: #/wiql/([^/]+)$/#) {
+            let tree = String(m.1) == "q-tree"
+            body = tree ? ["queryType": "oneHop", "workItemRelations": DemoData.workItems.prefix(4).map { ["target": ["id": $0["id"]!]] }]
+                        : ["queryType": "flat", "workItems": DemoData.workItems.map { ["id": $0["id"]!] }]
+        }
+        else if path.hasSuffix("/updates") { body = ["value": DemoData.updates] }
+        else if path.hasSuffix("/git/repositories") { body = ["value": DemoData.repositories] }
+        else if path.hasSuffix("/members") { body = ["value": DemoData.teamMembers] }
+        else if let m = path.firstMatch(of: #/_apis/projects/([^/]+)$/#) { body = DemoData.projectDetail(named: String(m.1).removingPercentEncoding ?? String(m.1)) }
         else if path.hasSuffix("/iterations") { body = ["value": DemoData.iterations] }
         else if path.hasSuffix("/changes") {
             let compareTo = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "$compareTo" }?.value

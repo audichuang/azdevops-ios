@@ -1,0 +1,45 @@
+{
+ "count": 4,
+ "value": [
+  {
+   "id": "fbea0bcb-9330-4c12-8b07-2c557809d2ee",
+   "name": "Iteration 0",
+   "path": "Mobile App\\Iteration 0",
+   "attributes": {
+    "startDate": "2026-11-30T00:00:00Z",
+    "finishDate": "2026-12-13T00:00:00Z",
+    "timeFrame": "past"
+   }
+  },
+  {
+   "id": "518d801c-8b48-4109-8ad7-e1699f4eeda8",
+   "name": "Iteration 1",
+   "path": "Mobile App\\Iteration 1",
+   "attributes": {
+    "startDate": "2026-12-14T00:00:00Z",
+    "finishDate": "2026-12-27T00:00:00Z",
+    "timeFrame": "current"
+   }
+  },
+  {
+   "id": "7ccb0a89-babd-4716-b4cc-78c883f8a1f9",
+   "name": "Iteration 2",
+   "path": "Mobile App\\Iteration 2",
+   "attributes": {
+    "startDate": "2026-12-28T00:00:00Z",
+    "finishDate": "2027-01-10T00:00:00Z",
+    "timeFrame": "future"
+   }
+  },
+  {
+   "id": "695bd5dd-30f8-499b-82b9-39144194843f",
+   "name": "Iteration 3",
+   "path": "Mobile App\\Iteration 3",
+   "attributes": {
+    "startDate": null,
+    "finishDate": null,
+    "timeFrame": "future"
+   }
+  }
+ ]
+}
