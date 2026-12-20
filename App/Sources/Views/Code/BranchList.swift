@@ -61,6 +61,7 @@ struct BranchList: View {
     @State private var source: BranchSource?
     @State private var pullRequestSource: GitRef?
     @State private var createdPRToOpen: PullRequest?
+    @State private var pendingPR: GitRef?
     @State private var removal: GitRef?
     @State private var deleting = false
     @State private var message: String?
@@ -94,7 +95,9 @@ struct BranchList: View {
                 }
             }
         }
-        .sheet(item: $source) { CreateBranch(browser: browser, source: $0) }
+        .sheet(item: $source, onDismiss: { pullRequestSource = pendingPR; pendingPR = nil }) { source in
+            CreateBranch(browser: browser, source: source) { pendingPR = $0 }
+        }
         .sheet(item: $pullRequestSource, onDismiss: {
             guard let pr = createdPRToOpen else { return }
             createdPRToOpen = nil
@@ -201,7 +204,10 @@ struct BranchList: View {
 struct CreateBranch: View {
     let browser: CodeBrowser
     let source: BranchSource
+    /// Offered after creation; the parent opens the PR sheet once this sheet is gone (two sheets cannot stack).
+    var onCreatePR: (GitRef) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
+    @State private var created: GitRef?
     @State private var name = ""
     @State private var selected: GitRef?
     @State private var saving = false
@@ -211,6 +217,25 @@ struct CreateBranch: View {
 
     var body: some View {
         NavigationStack {
+            if let created { createdForm(created) } else { form }
+        }
+    }
+
+    private func createdForm(_ branch: GitRef) -> some View {
+        Form {
+            Section {
+                Label("已建立 \(branch.shortName)", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.voteApproved)
+            }
+            Section {
+                Button("從此分支建立 PR", systemImage: "arrow.triangle.pull") { onCreatePR(branch); dismiss() }
+                Button("完成") { dismiss() }
+            } footer: { Text("目前瀏覽的分支不會改變。") }
+        }
+        .navigationTitle("建立分支")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var form: some View {
             Form {
                 Section("新分支名稱") {
                     TextField("例如 feature/login", text: $name)
@@ -244,7 +269,9 @@ struct CreateBranch: View {
                             Task {
                                 error = await browser.updateBranch(name: name, commit: commit, deleting: false)
                                 saving = false
-                                if error == nil { dismiss() }
+                                if error == nil {
+                                    if let ref = browser.branches.first(where: { $0.shortName == name }) { created = ref } else { dismiss() }
+                                }
                             }
                         }
                         .disabled(browser.branchNameIssue(name) != nil)
@@ -253,6 +280,5 @@ struct CreateBranch: View {
             }
             .disabled(saving)
             .interactiveDismissDisabled(saving)
-        }
     }
 }

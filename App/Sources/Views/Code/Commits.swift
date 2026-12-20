@@ -60,7 +60,11 @@ struct CommitDetail: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var state: Loadable<(GitCommit, [ChangeEntry])> = .loading
+    @Environment(Session.self) private var session
     @State private var source: BranchSource?
+    @State private var pullRequestSource: GitRef?
+    @State private var pendingPR: GitRef?
+    @State private var createdPRToOpen: PullRequest?
     @State private var selectedChange: ChangeEntry?
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
     @State private var sidebarState: CommitSidebarFilesState?
@@ -101,7 +105,17 @@ struct CommitDetail: View {
                 selectedChange = newValue
             }
         }
-        .sheet(item: $source) { CreateBranch(browser: browser, source: $0) }
+        .sheet(item: $source, onDismiss: { pullRequestSource = pendingPR; pendingPR = nil }) { source in
+            CreateBranch(browser: browser, source: source) { pendingPR = $0 }
+        }
+        .sheet(item: $pullRequestSource, onDismiss: {
+            guard let pr = createdPRToOpen else { return }
+            createdPRToOpen = nil
+            session.pullRequestsRefreshToken += 1
+            router.requestOpenPullRequest(pr, isRegular: isRegular)
+        }) { branch in
+            CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in createdPRToOpen = pr }
+        }
     }
 
     // MARK: - iPhone Compact Layout
