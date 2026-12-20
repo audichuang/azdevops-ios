@@ -3,6 +3,22 @@ import Testing
 import AzDevOpsKit
 @testable import AzDevOps
 
+private actor Gate {
+    private var conts: [CheckedContinuation<Void, Never>] = []
+    private var opened = false
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { c in
+            if opened { c.resume() } else { conts.append(c) }
+        }
+    }
+    func open() {
+        opened = true
+        let list = conts; conts = []
+        list.forEach { $0.resume() }
+    }
+}
+
 @Suite @MainActor
 struct CreatePullRequestAppTests {
     private static func makeRepo() throws -> CodeRepository {
@@ -202,22 +218,6 @@ struct CreatePullRequestAppTests {
     }
 
     @Test func canSubmitIsDisabledWhileAddingWorkItemIsInFlight() async throws {
-        actor Gate {
-            private var conts: [CheckedContinuation<Void, Never>] = []
-            private var opened = false
-            func wait() async {
-                if opened { return }
-                await withCheckedContinuation { c in
-                    if opened { c.resume() } else { conts.append(c) }
-                }
-            }
-            func open() {
-                opened = true
-                let list = conts; conts = []
-                list.forEach { $0.resume() }
-            }
-        }
-
         let repo = try Self.makeRepo()
         let mainRef = try Self.makeRef("main")
         let featureRef = try Self.makeRef("feature/wi-link")
@@ -255,5 +255,39 @@ struct CreatePullRequestAppTests {
         #expect(model.addingWorkItem == false)
         #expect(model.linkedWorkItems.map(\.id) == [42])
         #expect(model.canSubmit == true)
+    }
+
+    @Test func overlappingWorkItemAddsKeepInFlightFlag() async throws {
+        let repo = try Self.makeRepo()
+        let mainRef = try Self.makeRef("main")
+        let featureRef = try Self.makeRef("feature/link")
+        let started = Gate()
+        let release = Gate()
+        let transport = ScriptedTransport { req in
+            let path = req.url?.path ?? ""
+            if path.contains("/wit/workitems/42") {
+                await started.open()
+                await release.wait()
+            }
+            let id = path.contains("/workitems/43") ? 43 : 42
+            let wi = #"{"id":\#(id),"rev":1,"fields":{"System.Title":"T","System.WorkItemType":"Task","System.State":"Active"}}"#
+            return (Data(wi.utf8), 200)
+        }
+        let client = AzureClient(organization: "example", token: "t", transport: transport)
+        let model = CreatePullRequestModel(repo: repo, sourceBranch: featureRef, branches: [mainRef, featureRef], stats: nil, client: client)
+        model.title = "Overlap"
+        model.workItemQuery = "42"
+        let first = Task { await model.addWorkItem() }
+        await started.wait()
+        model.workItemQuery = "43"
+        await model.addWorkItem()
+        #expect(model.addingWorkItem == true)
+        #expect(model.canSubmit == false)
+        #expect(model.linkedWorkItems.isEmpty)
+
+        await release.open()
+        await first.value
+        #expect(model.addingWorkItem == false)
+        #expect(model.linkedWorkItems.map(\.id) == [42])
     }
 }

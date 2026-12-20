@@ -194,6 +194,7 @@ final class CreatePullRequestModel {
     }
 
     func addWorkItem() async {
+        guard !addingWorkItem else { return }
         workItemError = nil
         let raw = workItemQuery.trimmingCharacters(in: .whitespacesAndNewlines).trimmingPrefix("#")
         guard let id = Int(raw), id > 0 else {

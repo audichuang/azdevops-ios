@@ -272,7 +272,7 @@ struct CreatePullRequestSheet: View {
                 TextField("輸入工作項目 ID（例如 12）", text: $model.workItemQuery)
                     .keyboardType(.numberPad)
                     .submitLabel(.search)
-                    .onSubmit { Task { await model.addWorkItem() } }
+                    .onSubmit { if !model.addingWorkItem { Task { await model.addWorkItem() } } }
                     .onChange(of: model.workItemQuery) { model.workItemError = nil }
 
                 if model.addingWorkItem {
