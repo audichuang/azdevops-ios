@@ -53,6 +53,24 @@ struct DiffThreadAdapter {
     }
 }
 
+/// Presentation state derived from `DiffDocument` for the header counts and skipped-diff banner.
+struct DiffViewerSummary: Equatable, Sendable {
+    static let skippedLineDiffBannerText = "檔案過大，未精確比對，以下顯示整段替換"
+
+    let showsChangeCounts: Bool
+    let skippedLineDiffBanner: String?
+
+    init(document: DiffDocument?) {
+        guard let document else {
+            showsChangeCounts = false
+            skippedLineDiffBanner = nil
+            return
+        }
+        showsChangeCounts = document.hasChanges && !document.didSkipLineDiff
+        skippedLineDiffBanner = document.didSkipLineDiff ? Self.skippedLineDiffBannerText : nil
+    }
+}
+
 /// Shared multi-mode diff viewer used by PR file reviews and commit diffs.
 /// Supports inline (unified), side-by-side (aligned with word-level highlights), and full-file modes.
 struct DiffViewer<HeaderTrailing: View>: View {
@@ -154,6 +172,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
         return isRegular ? 38 : 34
     }
 
+    private var summary: DiffViewerSummary { DiffViewerSummary(document: document) }
+
     var body: some View {
         VStack(spacing: 0) {
             if showHeaderBar {
@@ -163,6 +183,11 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
             if mode == .split && isCompactPortrait {
                 portraitSplitHintBanner
+                Divider()
+            }
+
+            if let banner = summary.skippedLineDiffBanner {
+                skippedLineDiffBanner(banner)
                 Divider()
             }
 
@@ -250,7 +275,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 }
             }
 
-            if let doc = document, doc.hasChanges {
+            if let doc = document, summary.showsChangeCounts {
                 HStack(spacing: 4) {
                     if doc.addedCount > 0 {
                         Text("+\(doc.addedCount)")
@@ -314,6 +339,20 @@ struct DiffViewer<HeaderTrailing: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Color.accentColor.opacity(0.08))
+    }
+
+    private func skippedLineDiffBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.orange.opacity(0.1))
     }
 
     private func hasCollapsibleUnchangedLines(_ doc: DiffDocument) -> Bool {

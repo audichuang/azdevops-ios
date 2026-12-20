@@ -982,4 +982,26 @@ struct PRFilesAndDiffTests {
         #expect(model.orderedFiles.map(\.displayPath) == ["/Sources/All.swift"])
         #expect(!model.loadingChanges)
     }
+
+    @Test func diffViewerSummaryHidesCountsAndShowsBannerWhenLineDiffSkipped() {
+        let normal = DiffDocument(old: "a\nb\n", new: "a\nc\n")
+        #expect(!normal.didSkipLineDiff)
+        let normalSummary = DiffViewerSummary(document: normal)
+        #expect(normalSummary.showsChangeCounts)
+        #expect(normalSummary.skippedLineDiffBanner == nil)
+
+        let unchanged = DiffDocument(old: "a\nb\n", new: "a\nb\n")
+        let unchangedSummary = DiffViewerSummary(document: unchanged)
+        #expect(!unchangedSummary.showsChangeCounts)
+        #expect(unchangedSummary.skippedLineDiffBanner == nil)
+
+        let oldBig = (1...20).map { "old \($0)" }.joined(separator: "\n") + "\n"
+        let newBig = (1...20).map { "new \($0)" }.joined(separator: "\n") + "\n"
+        let skipped = DiffDocument(old: oldBig, new: newBig, maxDiffLines: 10)
+        #expect(skipped.didSkipLineDiff)
+        #expect(skipped.hasChanges)
+        let skippedSummary = DiffViewerSummary(document: skipped)
+        #expect(!skippedSummary.showsChangeCounts)
+        #expect(skippedSummary.skippedLineDiffBanner == "檔案過大，未精確比對，以下顯示整段替換")
+    }
 }
