@@ -189,6 +189,8 @@ struct CardDetailView: View {
                 if isInspector { Spacer() }
             }
 
+            stateTrack
+
             Text(item.title)
                 .font(.title2.bold())
                 .textSelection(.enabled)
@@ -204,6 +206,63 @@ struct CardDetailView: View {
         }
     }
 
+    private func setState(_ stateName: String) {
+        Task {
+            guard let client = session.client else { return }
+            if let updated = await model.changeState(to: stateName, client: client) {
+                onUpdated(updated, true)
+            }
+        }
+    }
+
+    /// The workflow drawn as stops on a line, in the server's state order; tap a stop to move there.
+    /// Removed states stay in the menu only. Long workflows (over 5 stops) skip the track, the menu still covers them.
+    @ViewBuilder private var stateTrack: some View {
+        let flow = model.states.filter { $0.category?.lowercased() != "removed" }
+        let currentIndex = flow.firstIndex { $0.name.caseInsensitiveCompare(model.item.state) == .orderedSame }
+        if (2...5).contains(flow.count), let currentIndex {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(flow.enumerated()), id: \.offset) { index, state in
+                    let tint = stateColorProvider(state.name, model.item.type)
+                    let reached = index <= currentIndex
+                    let trail = stateColorProvider(model.item.state, model.item.type)
+                    Button { if index != currentIndex { setState(state.name) } } label: {
+                        VStack(spacing: 5) {
+                            ZStack {
+                                HStack(spacing: 0) {
+                                    Rectangle().fill(index == 0 ? .clear : (reached ? trail.opacity(0.6) : Color.primary.opacity(0.12)))
+                                    Rectangle().fill(index == flow.count - 1 ? .clear : (index < currentIndex ? trail.opacity(0.6) : Color.primary.opacity(0.12)))
+                                }
+                                .frame(height: 2)
+                                if index == currentIndex {
+                                    Circle().fill(tint).frame(width: 14, height: 14)
+                                        .overlay(Circle().strokeBorder(.background, lineWidth: 2))
+                                        .overlay(Circle().strokeBorder(tint.opacity(0.35), lineWidth: 5).padding(-4))
+                                } else {
+                                    Circle().fill(reached ? trail : Color(.systemBackground)).frame(width: 10, height: 10)
+                                        .overlay(Circle().strokeBorder(reached ? trail : Color.primary.opacity(0.25), lineWidth: 1.5))
+                                }
+                            }
+                            .frame(height: 18)
+                            Text(state.name)
+                                .font(.caption2.weight(index == currentIndex ? .bold : .regular))
+                                .foregroundStyle(index == currentIndex ? AnyShapeStyle(tint) : AnyShapeStyle(.secondary))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(state.name)
+                    .accessibilityValue(index == currentIndex ? "目前狀態" : "")
+                    .accessibilityHint(index == currentIndex ? "" : "移到這個狀態")
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
     private var stateMenu: some View {
         let current = model.item.state
         let tint = stateColorProvider(current, model.item.type)
@@ -212,12 +271,7 @@ struct CardDetailView: View {
         return Menu {
             ForEach(choices, id: \.self) { stateName in
                 Button {
-                    Task {
-                        guard let client = session.client else { return }
-                        if let updated = await model.changeState(to: stateName, client: client) {
-                            onUpdated(updated, true)
-                        }
-                    }
+                    setState(stateName)
                 } label: {
                     if stateName == current {
                         Label(stateName, systemImage: "checkmark")
