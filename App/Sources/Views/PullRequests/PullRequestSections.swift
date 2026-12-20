@@ -150,10 +150,30 @@ struct CompletePullRequestSheet: View {
                     }
                 }
                 Section("合併方式") {
-                    Picker("合併方式", selection: $strategy) {
-                        ForEach(model.allowedMergeStrategies) { Text($0.label).tag($0) }
+                    // Each option draws the history it leaves on the target branch.
+                    ForEach(model.allowedMergeStrategies) { option in
+                        let on = option == strategy
+                        Button { strategy = option } label: {
+                            HStack(spacing: 12) {
+                                MergeStrategyGraph(strategy: option)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.label).font(.subheadline.weight(.semibold))
+                                    Text(option.explanation).font(.caption).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(on ? Theme.accent : Color.secondary.opacity(0.5))
+                                    .font(.title3)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(on ? Theme.accent.opacity(0.08) : nil)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                     }
-                    .pickerStyle(.inline).labelsHidden()
                 }
                 Section("合併訊息") { TextField("合併訊息", text: $message, axis: .vertical).lineLimit(2...6) }
                 Section {
@@ -193,6 +213,49 @@ struct CompletePullRequestSheet: View {
 extension MergeStrategy {
     var label: String {
         switch self { case .noFastForward: "合併（不快轉）"; case .squash: "Squash 合併"; case .rebase: "Rebase 並快轉"; case .rebaseMerge: "半線性合併" }
+    }
+    var explanation: String {
+        switch self {
+        case .noFastForward: "保留每個提交，再加一個合併提交"
+        case .squash: "所有提交壓成一個，主線最乾淨"
+        case .rebase: "提交依序接到主線後面，不加合併提交"
+        case .rebaseMerge: "先 rebase 再加合併提交，線性又看得出分支"
+        }
+    }
+}
+
+/// Tiny commit graph of what the target branch looks like after each strategy: grey = target, accent = this PR.
+struct MergeStrategyGraph: View {
+    let strategy: MergeStrategy
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, low = size.height * 0.72, high = size.height * 0.28
+            let target = Color.secondary, pr = Theme.accent
+            func line(_ points: [CGPoint], _ color: Color, dashed: Bool = false) {
+                var path = Path(); path.addLines(points)
+                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: dashed ? [2, 3] : []))
+            }
+            func dot(_ x: CGFloat, _ y: CGFloat, _ color: Color) {
+                ctx.fill(Path(ellipseIn: CGRect(x: x - 3.5, y: y - 3.5, width: 7, height: 7)), with: .color(color))
+            }
+            line([CGPoint(x: 3, y: low), CGPoint(x: w - 3, y: low)], target.opacity(0.6))
+            switch strategy {
+            case .noFastForward:
+                line([CGPoint(x: w * 0.15, y: low), CGPoint(x: w * 0.32, y: high), CGPoint(x: w * 0.62, y: high), CGPoint(x: w * 0.82, y: low)], pr)
+                dot(w * 0.15, low, target); dot(w * 0.36, high, pr); dot(w * 0.58, high, pr); dot(w * 0.82, low, pr)
+            case .squash:
+                line([CGPoint(x: w * 0.15, y: low), CGPoint(x: w * 0.32, y: high), CGPoint(x: w * 0.58, y: high), CGPoint(x: w * 0.82, y: low)], pr.opacity(0.35), dashed: true)
+                dot(w * 0.15, low, target); dot(w * 0.36, high, pr.opacity(0.35)); dot(w * 0.58, high, pr.opacity(0.35)); dot(w * 0.82, low, pr)
+            case .rebase:
+                dot(w * 0.15, low, target); dot(w * 0.42, low, pr); dot(w * 0.62, low, pr); dot(w * 0.82, low, pr)
+            case .rebaseMerge:
+                line([CGPoint(x: w * 0.3, y: low), CGPoint(x: w * 0.42, y: high), CGPoint(x: w * 0.66, y: high), CGPoint(x: w * 0.84, y: low)], pr)
+                dot(w * 0.12, low, target); dot(w * 0.3, low, target); dot(w * 0.46, high, pr); dot(w * 0.64, high, pr); dot(w * 0.84, low, pr)
+            }
+        }
+        .frame(width: 64, height: 30)
+        .accessibilityHidden(true)
     }
 }
 
