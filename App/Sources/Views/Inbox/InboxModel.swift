@@ -6,7 +6,7 @@ import AzDevOpsKit
 @MainActor @Observable
 final class InboxModel {
     struct MyPRStatus: Identifiable, Hashable {
-        enum Reason: Hashable { case conflicts, rejected, waitingForAuthor, policyFailed(String) }
+        enum Reason: Hashable { case conflicts, mergeBlocked, rejected, waitingForAuthor, policyFailed(String) }
         let pr: PullRequest
         let reasons: [Reason]
         let readyToComplete: Bool
@@ -20,11 +20,13 @@ final class InboxModel {
     var state: Loadable<Void> = .loading
     /// Work items failed to load: the empty list must not be read as "nothing assigned".
     var workFailed = false
+    /// Some of the user's PRs only got the local conflict/vote checks (more than the policy limit, or a policy fetch failed).
+    var partial = false
 
     var isEmpty: Bool { awaitingReview.isEmpty && myPRs.isEmpty && assigned.isEmpty }
 
     /// Only claim "all done" when every source answered.
-    var isAllClear: Bool { isEmpty && !workFailed }
+    var isAllClear: Bool { isEmpty && !workFailed && !partial }
 
     var summary: String {
         var parts: [String] = []
@@ -35,6 +37,7 @@ final class InboxModel {
         if needAttention > 0 { parts.append("\(needAttention) 個你的 PR 有狀況") }
         if !assigned.isEmpty { parts.append("\(assigned.count) 張卡在你身上") }
         if workFailed { parts.append("工作項目暫時無法取得") }
+        if partial { parts.append("部分 PR 只做了基本檢查") }
         return parts.joined(separator: " · ")
     }
 
@@ -55,6 +58,7 @@ final class InboxModel {
         let people = (pr.reviewers ?? []).filter { $0.isContainer != true }
         var reasons: [MyPRStatus.Reason] = []
         if pr.mergeStatus == "conflicts" { reasons.append(.conflicts) }
+        if pr.mergeStatus == "failure" || pr.mergeStatus == "rejectedByPolicy" { reasons.append(.mergeBlocked) }
         if people.contains(where: { $0.voteValue == .rejected }) { reasons.append(.rejected) }
         if people.contains(where: { $0.voteValue == .waitingForAuthor }) { reasons.append(.waitingForAuthor) }
         var pending = false
@@ -66,7 +70,7 @@ final class InboxModel {
             }
         }
         let approved = people.contains { $0.voteValue == .approved || $0.voteValue == .approvedWithSuggestions }
-        let ready = reasons.isEmpty && !pending && policies != nil && approved
+        let ready = reasons.isEmpty && !pending && policies != nil && approved && pr.mergeStatus == "succeeded"
         return reasons.isEmpty && !ready ? nil : MyPRStatus(pr: pr, reasons: reasons, readyToComplete: ready)
     }
 
@@ -75,11 +79,21 @@ final class InboxModel {
             && p.configuration.type.id != PolicyEvaluation.mergeStrategyTypeId
     }
 
-    nonisolated static let closedStates: Set<String> = ["closed", "done", "removed", "completed", "resolved"]
+    /// Policies cost one request per PR, so only this many of the user's own active PRs get them.
+    nonisolated static let policyLimit = 12
 
-    /// Open work items assigned to the user, most recently changed first.
-    nonisolated static func openAssigned(_ items: [WorkItem]) -> [WorkItem] {
-        items.filter { !closedStates.contains($0.state.lowercased()) }
+    /// Every active PR gets the local checks; `policies` only holds the PRs whose policies were fetched, the rest make the result partial.
+    nonisolated static func statuses(for mine: [PullRequest], policies: [Int: [PolicyEvaluation]]) -> (statuses: [MyPRStatus], partial: Bool) {
+        let active = mine.filter { $0.status == "active" && $0.isDraft != true }
+        return (active.compactMap { assess($0, policies: policies[$0.id]) }, active.contains { policies[$0.id] == nil })
+    }
+
+    /// Open work items assigned to the user, most recently changed first. Done/removed comes from the state category, not the name.
+    nonisolated static func openAssigned(_ items: [WorkItem], styles: [String: WorkItemStyle]) -> [WorkItem] {
+        items.filter { item in
+            let style = styles[item.project] ?? WorkItemStyle()
+            return !style.isCompleted(item.state, type: item.type) && !style.isRemoved(item.state, type: item.type)
+        }
             .sorted { changed($0) > changed($1) }
     }
 
@@ -135,20 +149,20 @@ final class InboxModel {
             }()
             let (reviewList, mineList) = try await (reviewing, mine)
             awaitingReview = Self.awaitingMyReview(reviewList, me: me)
-            // Policies cost one request per PR, so only the user's own (usually a handful) active PRs get them.
-            let candidates = Array(mineList.filter { $0.status == "active" && $0.isDraft != true }.prefix(12))
+            let candidates = Array(mineList.filter { $0.status == "active" && $0.isDraft != true }.prefix(Self.policyLimit))
             let policies = await withTaskGroup(of: (Int, [PolicyEvaluation]?).self) { group in
                 for pr in candidates { group.addTask { (pr.id, try? await client.policyEvaluations(pr)) } }
-                var out: [Int: [PolicyEvaluation]?] = [:]
-                for await (id, p) in group { out[id] = .some(p) }
+                var out: [Int: [PolicyEvaluation]] = [:]
+                for await (id, p) in group { if let p { out[id] = p } }
                 return out
             }
-            myPRs = candidates.compactMap { Self.assess($0, policies: policies[$0.id] ?? nil) }
+            (myPRs, partial) = Self.statuses(for: mineList, policies: policies)
             switch await work {
-            case let .success(items): assigned = Self.openAssigned(items); workFailed = false
+            case let .success(items):
+                styles = await StyleCache.styles(client, projects: Set(items.map(\.project)).filter { !$0.isEmpty })
+                assigned = Self.openAssigned(items, styles: styles); workFailed = false
             case let .failure(error): if !(error is CancellationError) { assigned = []; workFailed = true }
             }
-            styles = await StyleCache.styles(client, projects: Set(assigned.map(\.project)).filter { !$0.isEmpty })
             state = .loaded(())
         } catch {
             if !(error is CancellationError) { state = .failed(error) }

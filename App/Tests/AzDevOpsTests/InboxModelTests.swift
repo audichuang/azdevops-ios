@@ -54,12 +54,51 @@ struct InboxModelTests {
 
     @Test func readyToCompleteNeedsApprovalAndAllBlockingPoliciesPassed() throws {
         let approved = "[\(reviewer("a", vote: 10))]"
-        #expect(try InboxModel.assess(try pr(reviewers: approved), policies: [try policy("approved")])?.readyToComplete == true)
+        #expect(try InboxModel.assess(try pr(merge: "succeeded", reviewers: approved), policies: [try policy("approved")])?.readyToComplete == true)
         // A pending blocking policy, an optional failing one, or unknown policies must not read as ready.
-        #expect(try InboxModel.assess(try pr(reviewers: approved), policies: [try policy("running")]) == nil)
-        #expect(try InboxModel.assess(try pr(reviewers: approved), policies: nil) == nil)
-        #expect(try InboxModel.assess(try pr(reviewers: approved), policies: [try policy("rejected", blocking: false)])?.readyToComplete == true)
-        #expect(try InboxModel.assess(try pr(), policies: [try policy("approved")]) == nil)
+        #expect(try InboxModel.assess(try pr(merge: "succeeded", reviewers: approved), policies: [try policy("running")]) == nil)
+        #expect(try InboxModel.assess(try pr(merge: "succeeded", reviewers: approved), policies: nil) == nil)
+        #expect(try InboxModel.assess(try pr(merge: "succeeded", reviewers: approved), policies: [try policy("rejected", blocking: false)])?.readyToComplete == true)
+        #expect(try InboxModel.assess(try pr(merge: "succeeded"), policies: [try policy("approved")]) == nil)
+    }
+
+    @Test func mergeFailureAndUnfinishedMergeCheckNeverReadAsReady() throws {
+        let approved = "[\(reviewer("a", vote: 10))]"
+        let policies = [try policy("approved")]
+        for blocked in ["failure", "rejectedByPolicy"] {
+            let status = try InboxModel.assess(try pr(merge: blocked, reviewers: approved), policies: policies)
+            #expect(status?.readyToComplete == false)
+            #expect(status?.reasons == [.mergeBlocked])
+        }
+        // Merge status not computed yet (queued or missing): not ready, and nothing to report either.
+        #expect(try InboxModel.assess(try pr(merge: "queued", reviewers: approved), policies: policies) == nil)
+        #expect(try InboxModel.assess(try pr(reviewers: approved), policies: policies) == nil)
+    }
+
+    @Test func morePRsThanThePolicyLimitStayCheckedLocallyAndBlockAllClear() throws {
+        let conflicted = try pr(id: 20, merge: "conflicts")
+        let clean = try pr(id: 21, merge: "succeeded")
+        // Only PR 21 has fetched policies; 20 (beyond the limit or failed fetch) still reports its conflict.
+        let result = InboxModel.statuses(for: [conflicted, clean], policies: [21: []])
+        #expect(result.statuses.map(\.pr.id) == [20])
+        #expect(result.partial)
+        #expect(!InboxModel.statuses(for: [clean], policies: [21: []]).partial)
+        let model = InboxModel()
+        model.partial = true
+        #expect(model.isEmpty && !model.isAllClear)
+        #expect(model.summary.contains("基本檢查"))
+    }
+
+    @Test func assignedKeepsItemsInAResolvedCategoryStateAndDropsDoneByCategory() throws {
+        func item(_ id: Int, state: String) -> WorkItem {
+            WorkItem(id: id, rev: 1, fields: ["System.Title": .string("T"), "System.WorkItemType": .string("Task"), "System.State": .string(state), "System.TeamProject": .string("P")])
+        }
+        let json = #"{"name": "Task", "states": [{"name": "Review", "category": "Resolved"}, {"name": "Shipped", "category": "Completed"}, {"name": "Gone", "category": "Removed"}, {"name": "Doing", "category": "InProgress"}]}"#
+        let style = WorkItemStyle(list: [try JSONDecoder().decode(WorkItemTypeInfo.self, from: Data(json.utf8))])
+        let kept = InboxModel.openAssigned([item(1, state: "Review"), item(2, state: "Shipped"), item(3, state: "Gone"), item(4, state: "Doing")], styles: ["P": style])
+        #expect(Set(kept.map(\.id)) == [1, 4])
+        // Without type metadata the common done names still drop out.
+        #expect(InboxModel.openAssigned([item(5, state: "Closed"), item(6, state: "Active")], styles: [:]).map(\.id) == [6])
     }
 
     @Test func demoDataFillsAllThreeSections() async throws {
@@ -70,7 +109,7 @@ struct InboxModelTests {
         #expect(!model.awaitingReview.isEmpty)
         #expect(!model.myPRs.isEmpty)
         #expect(!model.assigned.isEmpty)
-        #expect(model.assigned.allSatisfy { !InboxModel.closedStates.contains($0.state.lowercased()) })
+        #expect(model.assigned.allSatisfy { !(model.styles[$0.project] ?? WorkItemStyle()).isCompleted($0.state, type: $0.type) })
         #expect(!model.summary.isEmpty)
     }
 

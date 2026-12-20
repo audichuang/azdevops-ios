@@ -60,6 +60,10 @@ struct InboxScreen: View {
                     Label("工作項目暫時無法取得", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orangeOnTint)
                     Button("重試") { Task { await reload() } }
                 }
+                if model.partial {
+                    Label("部分 PR 只檢查了衝突與投票，政策狀態沒有全部取得", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orangeOnTint)
+                    Button("重試") { Task { await reload() } }
+                }
             }
             if !model.awaitingReview.isEmpty {
                 Section("等我審核（\(model.awaitingReview.count)）") {
@@ -129,6 +133,7 @@ private struct MyPRRow: View {
                 ForEach(status.reasons, id: \.self) { reason in
                     switch reason {
                     case .conflicts: Pill(text: "合併衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning)
+                    case .mergeBlocked: Pill(text: "無法合併", systemImage: "exclamationmark.octagon.fill", tone: .danger)
                     case .rejected: Pill(text: "有人拒絕", systemImage: "xmark.circle.fill", tone: .danger)
                     case .waitingForAuthor: Pill(text: "等待作者", systemImage: "clock.fill", tone: .warning)
                     case let .policyFailed(name): Pill(text: name, systemImage: "shield.slash", tone: .danger)
