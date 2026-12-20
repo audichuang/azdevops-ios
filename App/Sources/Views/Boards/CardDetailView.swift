@@ -11,7 +11,7 @@ struct CardDetailView: View {
     let onUpdated: (WorkItem, Bool) -> Void
     var isInspector: Bool = false
     var onClose: (() -> Void)? = nil
-    /// Makes parent/child/related rows tappable; nil shows them as plain rows.
+    /// Opens parent/child/related rows in place; nil pushes a WorkItemRef onto the surrounding NavigationStack.
     var onOpenItem: ((Int) -> Void)? = nil
 
     @Environment(Session.self) private var session
@@ -456,14 +456,15 @@ struct CardDetailView: View {
             }
             Spacer(minLength: 6)
             Pill(text: other.state, tint: stateColorProvider(other.state, other.type))
-            if onOpenItem != nil { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(.vertical, 8)
         .contentShape(.rect)
         if let onOpenItem {
             Button { onOpenItem(other.id) } label: { row }.buttonStyle(.plain)
         } else {
-            row
+            // Every host stack registers a WorkItemRef destination (see WorkItemLoaderView).
+            NavigationLink(value: WorkItemRef(id: other.id, project: other.project.isEmpty ? fallbackProject : other.project)) { row }.buttonStyle(.plain)
         }
     }
 

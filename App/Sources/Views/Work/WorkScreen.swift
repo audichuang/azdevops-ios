@@ -34,7 +34,8 @@ struct WorkScreen: View {
     @ViewBuilder private var content: some View {
         switch current {
         case .board: BoardsScreen()
-        case .assigned: WorkItemsScreen(mode: .items, fixedScope: fixed == nil ? nil : .assignedToMe)
+        // No fixed scope: the chips also reach 我建立的 / 我關注的 / 全部, which have no sidebar entry of their own.
+        case .assigned: WorkItemsScreen(mode: .items)
         case .recent: WorkItemsScreen(mode: .items, fixedScope: .recent)
         case .queries: WorkItemsScreen(mode: .queries)
         case .sprints: WorkItemsScreen(mode: .sprints)

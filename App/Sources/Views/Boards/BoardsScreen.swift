@@ -172,7 +172,13 @@ struct BoardsScreen: View {
                 }
             },
             isInspector: isInspector,
-            onClose: { model.selectedCard = nil }
+            onClose: { model.selectedCard = nil },
+            onOpenItem: { id in
+                Task {
+                    guard let client = session.client, let item = try? await client.workItems(ids: [id], fields: WorkItem.listFields).first else { return }
+                    model.selectedCard = item
+                }
+            }
         )
         // Key on id only: a rev-keyed id rebuilds the view and drops open editor/comment drafts; CardDetailView's .task(id: ItemTaskKey) syncs the rev instead.
         .id(card.id)
@@ -442,7 +448,7 @@ struct BoardsScreen: View {
 
     private func moveCard(cardId: Int, to column: BoardColumn, done: Bool, lane: BoardRow?) async {
         guard let client = session.client else { return }
-        await model.move(cardId: cardId, to: column, done: done, lane: lane, client: client)
+        await model.move(cardId: cardId, to: column, done: done, lane: lane, client: client, me: session.myIdentityId)
     }
 
     private func syncSelectedColumn() {

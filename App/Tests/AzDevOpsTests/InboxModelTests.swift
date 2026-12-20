@@ -186,6 +186,29 @@ struct InboxModelTests {
         #expect(wide.pendingRepoId == nil)  // nothing stale left to fire after a later size-class change
     }
 
+    @Test func moveToastNamesTheNewAssignee() throws {
+        let me = IdentityRef(id: "me", displayName: "Me", uniqueName: nil, imageUrl: nil, descriptor: nil)
+        let ann = IdentityRef(id: "ann", displayName: "Ann", uniqueName: nil, imageUrl: nil, descriptor: nil)
+        #expect(BoardsModel.assignmentNote(before: nil, after: me, me: "me") == "已指派給你")
+        #expect(BoardsModel.assignmentNote(before: nil, after: ann, me: "me") == "已指派給 Ann")
+        #expect(BoardsModel.assignmentNote(before: ann, after: me, me: "me") == nil)
+        #expect(BoardsModel.assignmentNote(before: nil, after: nil, me: "me") == nil)
+    }
+
+    @Test func editedAssignedItemReplacesOrDropsFromInbox() {
+        func item(_ state: String, assignee: Bool = true) -> WorkItem {
+            var f: [String: JSONValue] = ["System.Title": .string("T"), "System.WorkItemType": .string("Task"), "System.State": .string(state), "System.TeamProject": .string("P")]
+            if assignee { f["System.AssignedTo"] = .object(["id": .string("me"), "displayName": .string("Me")]) }
+            return WorkItem(id: 7, rev: 1, fields: f)
+        }
+        let model = InboxModel()
+        model.assigned = [item("Active")]
+        model.replaceAssigned(item("Doing"))
+        #expect(model.assigned.first?.state == "Doing")
+        model.replaceAssigned(item("Closed"))
+        #expect(model.assigned.isEmpty)
+    }
+
     @Test func routerPRHandoffAndSidebarFileTreeAndDiffReaderState() throws {
         let created = try pr(id: 18, status: "active", draft: true)
         let router = AppRouter(arguments: ["a"])

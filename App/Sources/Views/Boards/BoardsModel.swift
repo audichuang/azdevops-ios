@@ -318,7 +318,7 @@ final class BoardsModel {
 
     // MARK: Optimistic moves & local updates
 
-    func move(cardId: Int, to column: BoardColumn, done: Bool = false, lane: BoardRow? = nil, client: AzureClient) async {
+    func move(cardId: Int, to column: BoardColumn, done: Bool = false, lane: BoardRow? = nil, client: AzureClient, me: String? = nil) async {
         guard let previous = content, let index = previous.items.firstIndex(where: { $0.id == cardId }) else { return }
         let item = previous.items[index]
         let board = previous.board
@@ -345,8 +345,7 @@ final class BoardsModel {
             let serverItem = try await client.moveCard(item, board: board, to: column, done: targetDone, lane: lane)
             replaceItem(serverItem)
             // Azure DevOps assigns an unassigned card to whoever moves it; say so instead of letting it happen silently.
-            let assignedNow = item.assignedTo == nil && serverItem.assignedTo != nil
-            showMoveToast(cardId: cardId, column: column, done: targetDone, note: assignedNow ? "已指派給你" : nil)
+            showMoveToast(cardId: cardId, column: column, done: targetDone, note: Self.assignmentNote(before: item.assignedTo, after: serverItem.assignedTo, me: me))
         } catch let e as APIError where e.statusCode == 412 {
             if let fresh = try? await client.workItem(item.id) {
                 if content?.items.first(where: { $0.id == item.id }) == optimistic {
@@ -362,6 +361,12 @@ final class BoardsModel {
             }
             moveError = error.localizedDescription
         }
+    }
+
+    /// Names who the move auto-assigned the card to: "你" only when the new assignee is the signed-in user.
+    static func assignmentNote(before: IdentityRef?, after: IdentityRef?, me: String?) -> String? {
+        guard before == nil, let after else { return nil }
+        return after.id == me ? "已指派給你" : "已指派給 \(after.displayName)"
     }
 
     // MARK: Quick create and filter options

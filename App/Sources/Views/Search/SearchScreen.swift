@@ -11,6 +11,7 @@ struct SearchScreen: View {
     @State private var workItems: [WorkItem] = []
     @State private var styles: [String: WorkItemStyle] = [:]
     @State private var searching = false
+    @State private var workError: String?
     @State private var path = NavigationPath()
     @State private var lookup: Lookup = .idle
     @Environment(AppRouter.self) private var router
@@ -69,7 +70,13 @@ struct SearchScreen: View {
                             }
                         }
                     }
-                    if matchedPRs.isEmpty && workItems.isEmpty && matchedRepos.isEmpty && !searching && lookup == .idle {
+                    if let workError {
+                        Section {
+                            Label("工作項目搜尋失敗：\(workError)", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orangeOnTint)
+                            Button("重試") { Task { await searchWork() } }
+                        }
+                    }
+                    if matchedPRs.isEmpty && workItems.isEmpty && matchedRepos.isEmpty && !searching && lookup == .idle && workError == nil {
                         ContentUnavailableView.search(text: term).listRowBackground(Color.clear)
                     }
                 }
@@ -81,7 +88,9 @@ struct SearchScreen: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "標題、!PR、#工作項目、存放庫")
             .onSubmit(of: .search) { Task { await openExact() } }
             .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
-            .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
+            .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0, onChanged: { updated in
+                if let i = workItems.firstIndex(where: { $0.id == updated.id }) { workItems[i] = updated }
+            }) }
         }
         .task { await loadLocal() }
         .task(id: term) { lookup = .idle; await searchWork() }
@@ -150,7 +159,7 @@ struct SearchScreen: View {
     }
 
     private func searchWork() async {
-        guard let client = session.client, !term.isEmpty else { workItems = []; return }
+        guard let client = session.client, !term.isEmpty else { workItems = []; workError = nil; return }
         try? await Task.sleep(for: .milliseconds(300)) // debounce: a new keystroke cancels this task
         guard !Task.isCancelled else { return }
         searching = true
@@ -165,8 +174,9 @@ struct SearchScreen: View {
             guard !Task.isCancelled else { return }
             styles = await StyleCache.styles(client, projects: Set(items.map(\.project)).filter { !$0.isEmpty })
             workItems = items
+            workError = nil
         } catch {
-            if !(error is CancellationError) { workItems = [] }
+            if !(error is CancellationError) { workItems = []; workError = error.localizedDescription }
         }
     }
 }

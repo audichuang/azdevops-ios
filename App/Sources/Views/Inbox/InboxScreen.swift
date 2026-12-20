@@ -15,7 +15,7 @@ struct InboxScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { SettingsAvatarButton() }
                 .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
-                .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0) }
+                .navigationDestination(for: WorkItemRef.self) { WorkItemLoaderView(ref: $0, onChanged: { model.replaceAssigned($0) }) }
         }
         .task(id: session.myIdentityId) { await reload() }
         .onChange(of: router.latestPRMutation) { _, mutation in
