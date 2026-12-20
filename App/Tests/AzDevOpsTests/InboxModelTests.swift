@@ -86,4 +86,77 @@ struct InboxModelTests {
         #expect(AppRouter(arguments: ["a"]).selection == .inbox)
         #expect(AppRouter(arguments: ["a", "-tab", "code"]).selection?.compactTab == .code)
     }
+
+    @Test func inboxAndPRListApplyMutationsImmediately() throws {
+        let unvotedPR = try pr(id: 9, reviewers: "[\(reviewer("me", vote: 0))]")
+        let votedPR = try pr(id: 9, reviewers: "[\(reviewer("me", vote: 10))]")
+        let abandonedPR = try pr(id: 17, status: "abandoned", draft: true)
+        let activeDraftPR = try pr(id: 17, status: "active", draft: true)
+
+        let inbox = InboxModel()
+        inbox.awaitingReview = [unvotedPR]
+        inbox.applyMutation(PullRequestMutation(sequence: 1, kind: .voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved)), me: "me")
+        #expect(inbox.awaitingReview.isEmpty)
+
+        // Resetting vote via updated PR brings it back.
+        inbox.applyMutation(PullRequestMutation(sequence: 2, kind: .updated(unvotedPR)), me: "me")
+        #expect(inbox.awaitingReview.map(\.id) == [9])
+        inbox.applyMutation(PullRequestMutation(sequence: 3, kind: .updated(votedPR)), me: "me")
+        #expect(inbox.awaitingReview.isEmpty)
+
+        // PR list with .active status removes abandoned PR immediately, while .all updates its status in place.
+        let afterAbandonActive = PullRequestsScreen.applying(
+            PullRequestMutation(sequence: 4, kind: .updated(abandonedPR)),
+            to: [activeDraftPR, unvotedPR],
+            status: .active,
+            scope: .all,
+            me: "me"
+        )
+        #expect(afterAbandonActive.map(\.id) == [9])
+
+        let afterAbandonAll = PullRequestsScreen.applying(
+            PullRequestMutation(sequence: 5, kind: .updated(abandonedPR)),
+            to: [activeDraftPR, unvotedPR],
+            status: .all,
+            scope: .all,
+            me: "me"
+        )
+        #expect(afterAbandonAll.first(where: { $0.id == 17 })?.status == "abandoned")
+    }
+
+    @Test func routerPRHandoffAndSidebarFileTreeAndDiffReaderState() throws {
+        let created = try pr(id: 18, status: "active", draft: true)
+        let router = AppRouter(arguments: ["a"])
+
+        // Regular (iPad) handoff selects .pr(.all), expands "pr", and only .all consumes it once.
+        router.requestOpenPullRequest(created, isRegular: true)
+        #expect(router.selection == .pr(.all))
+        #expect(router.expanded.contains("pr"))
+        #expect(router.lastCreatedPullRequest?.id == 18)
+        #expect(router.consumePendingPullRequest(for: .reviewing) == nil)
+        #expect(router.consumePendingPullRequest(for: .all)?.id == 18)
+        #expect(router.consumePendingPullRequest(for: .all) == nil)
+
+        // Compact (iPhone) handoff switches tab to .pullRequests.
+        router.requestOpenPullRequest(created, isRegular: false)
+        #expect(router.compactTab == .pullRequests)
+        #expect(router.consumePendingPullRequest(for: nil)?.id == 18)
+
+        // Diff reader depth counter hides bottom accessory while active and clamps at zero.
+        #expect(!router.isReadingDiff)
+        router.enterDiffReader()
+        #expect(router.isReadingDiff)
+        router.exitDiffReader()
+        #expect(!router.isReadingDiff)
+        router.exitDiffReader()
+        #expect(!router.isReadingDiff)
+
+        // Sidebar file tree clear guard only clears matching PR id.
+        let model = PullRequestDetailModel(pr: created)
+        router.sidebarFileTree = .pullRequest(PRSidebarFilesState(ownerSelection: .pr(.all), prId: 18, prTitle: created.title, model: model, selectedFilePath: nil))
+        router.clearSidebarFileTreeIfPR(99)
+        #expect(router.sidebarFileTree != nil)
+        router.clearSidebarFileTreeIfPR(18)
+        #expect(router.sidebarFileTree == nil)
+    }
 }

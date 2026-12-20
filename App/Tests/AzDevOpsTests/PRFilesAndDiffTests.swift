@@ -1004,4 +1004,70 @@ struct PRFilesAndDiffTests {
         #expect(!skippedSummary.showsChangeCounts)
         #expect(skippedSummary.skippedLineDiffBanner == "檔案過大，未精確比對，以下顯示整段替換")
     }
+
+    @Test func diffLineWidthEstimatorMeasuresLongLinesAndVisualColumns() {
+        #expect(DiffLineWidthEstimator.visualColumnCount("abc") == 3)
+        #expect(DiffLineWidthEstimator.visualColumnCount("\tabc") == 7)
+        #expect(DiffLineWidthEstimator.visualColumnCount("中文a") == 5)
+
+        let shortWidth = DiffLineWidthEstimator.maxCodeWidth(lines: ["let x = 1"], fontSize: 12)
+        let longLine = "    public init(contextLines: Int = 3, maxWordHighlightLength: Int = 500, collapseThreshold: Int = 12, enableWordDiff: Bool = true)"
+        let longWidth = DiffLineWidthEstimator.maxCodeWidth(lines: ["let x = 1", longLine, "return x"], fontSize: 12)
+        #expect(shortWidth > 0)
+        #expect(longWidth > 800, "Long 130+ char line must measure well beyond iPhone viewport width")
+        #expect(DiffLineWidthEstimator.maxCodeWidth(lines: [], fontSize: 12) == 0)
+    }
+
+    @Test func diffAnchorResolverPreservesLineAndDetectsCollapsedGaps() {
+        var oldLines = (1...50).map { "line \($0)" }
+        var newLines = oldLines
+        oldLines[1] = "old line 2"
+        newLines[1] = "new line 2"
+        oldLines[48] = "old line 49"
+        newLines[48] = "new line 49"
+        let doc = DiffDocument(old: oldLines.joined(separator: "\n"), new: newLines.joined(separator: "\n"))
+
+        // Line 25 is in the middle unchanged gap when collapsed.
+        let anchor25 = DiffScrollAnchor(newLine: 25, oldLine: 25)
+        let inlineRes = DiffAnchorResolver.resolveInline(anchor: anchor25, in: doc, expandAll: false, expandedGapIds: [])
+        #expect(inlineRes != nil)
+        #expect(inlineRes?.gapToExpand != nil)
+        #expect(inlineRes?.isApproximate == false)
+        #expect(inlineRes?.resolvedLine == 25)
+
+        // Once that gap is expanded, gapToExpand becomes nil.
+        if let gapId = inlineRes?.gapToExpand {
+            let expandedRes = DiffAnchorResolver.resolveInline(anchor: anchor25, in: doc, expandAll: false, expandedGapIds: [gapId])
+            #expect(expandedRes?.gapToExpand == nil)
+        }
+
+        // Split mode resolution also detects collapsed gap.
+        let splitRes = DiffAnchorResolver.resolveSplit(anchor: anchor25, in: doc, expandAll: false, expandedGapIds: [])
+        #expect(splitRes?.gapToExpand != nil)
+        #expect(splitRes?.resolvedLine == 25)
+
+        // Full file mode resolves exact line.
+        let fullRes = DiffAnchorResolver.resolveFull(anchor: anchor25, in: doc)
+        #expect(fullRes == DiffAnchorResolver.FullResolution(lineNumber: 25, isApproximate: false))
+
+        // Out-of-range anchor clamps with isApproximate = true.
+        let approxFull = DiffAnchorResolver.resolveFull(anchor: DiffScrollAnchor(newLine: 999, oldLine: nil), in: doc)
+        #expect(approxFull == DiffAnchorResolver.FullResolution(lineNumber: 50, isApproximate: true))
+    }
+
+    @Test func navigatorAccessibilityPositionAndVoteActionLabels() throws {
+        let files = try [
+            decodeChange(#"{"changeType":"edit","item":{"path":"/A.swift"}}"#),
+            decodeChange(#"{"changeType":"edit","item":{"path":"/B.swift"}}"#),
+            decodeChange(#"{"changeType":"edit","item":{"path":"/C.swift"}}"#),
+        ]
+        let nav = PRFileNavigator(orderedFiles: files, selectedPath: "/B.swift")
+        #expect(nav.positionLabel == "2/3")
+        #expect(nav.positionAccessibilityLabel == "第 2 個，共 3 個")
+
+        #expect(Vote.approved.actionLabel == "核准")
+        #expect(Vote.waitingForAuthor.actionLabel == "要求修改")
+        #expect(Vote.rejected.actionLabel == "拒絕")
+        #expect(Vote.none.actionLabel == "重設投票")
+    }
 }
