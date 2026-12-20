@@ -33,8 +33,12 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
 code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); border-radius: 5px; padding: .1em .35em; }
 pre { background: var(--code-bg); border-radius: 10px; padding: 0; max-width: 100%; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
 pre code { display: inline-block; min-width: 100%; box-sizing: border-box; background: none; padding: .75em .9em; font-size: .84em; line-height: 1.5; white-space: pre; }
-pre code[data-lines]::before { content: attr(data-lines); float: left; text-align: right; color: var(--secondary);
-  padding-right: .75em; margin-right: .85em; border-right: 1px solid var(--border); -webkit-user-select: none; user-select: none; }
+/* Source files wrap instead of scrolling sideways; each line's number sits in a gutter that spans its wrapped rows. */
+pre code.numbered { display: block; white-space: pre-wrap; overflow-wrap: anywhere; counter-reset: ln; }
+pre code.numbered .line { display: block; position: relative; padding-left: calc(var(--gutter) + 1.6em); }
+pre code.numbered .line::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; top: 0; bottom: 0;
+  width: calc(var(--gutter) + .75em); padding-right: .75em; box-sizing: border-box; text-align: right; color: var(--secondary);
+  border-right: 1px solid var(--border); white-space: nowrap; overflow-wrap: normal; -webkit-user-select: none; user-select: none; }
 .suggestion { background: var(--code-bg); border: 1px solid var(--tint); border-radius: 10px; margin: 0 0 .75em; overflow: hidden; }
 .suggestion-title { font: 600 .78em -apple-system; color: var(--tint); padding: .65em .9em 0; }
 .suggestion pre { background: none; border-radius: 0; margin: 0; }

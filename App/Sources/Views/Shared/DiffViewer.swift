@@ -345,7 +345,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
     @State private var expandAllUnchanged = false
     @State private var expandedGapIds: Set<Int> = []
     @State private var viewportWidth: CGFloat = 0
-    @AppStorage("diff.wordWrap") private var wordWrap = false
+    // Wrap by default so a diff only scrolls vertically; new key so the old "off" default doesn't carry over.
+    @AppStorage("diff.wrapLines") private var wordWrap = true
     @State private var inlineMaxCodeWidth: CGFloat = 0
     @State private var fullMaxCodeWidth: CGFloat = 0
     @State private var isRestoringScroll = false

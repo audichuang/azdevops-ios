@@ -152,11 +152,15 @@ test('source keeps literal Markdown, multiline highlighting and non-selectable l
   render({ text, sourceLanguage: 'swift' });
   const code = doc.querySelector('pre code');
   assert.equal(code.textContent, text);
-  assert.equal(code.dataset.lines, '1\n2\n3\n4\n5\n6');
+  const lines = [...code.querySelectorAll('.line')];
+  assert.equal(lines.length, 6);
+  assert.deepEqual(lines.map(l => l.textContent), ['let n = 1\n', '\n', '/* Hello\n', 'world */\n', '~~~\n', '![a](b =10x)\n']);
+  // The multi-line comment is split into one comment span per line.
+  assert.ok(lines[2].querySelector('.hljs-comment') && lines[3].querySelector('.hljs-comment'));
   assert.ok(code.querySelector('.hljs-keyword'));
   assert.equal(doc.querySelector('img'), null);
   render({ text: '~~~swift\nlet n = 1\n~~~' });
-  assert.equal(doc.querySelector('pre code').dataset.lines, undefined);
+  assert.equal(doc.querySelector('pre code .line'), null);
 });
 
 if (failures > 0) {

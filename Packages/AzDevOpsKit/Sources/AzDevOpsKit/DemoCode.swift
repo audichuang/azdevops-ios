@@ -22,6 +22,8 @@ enum DemoCode {
     private static let app = """
     import SwiftUI
 
+    // Long line on purpose: demo checks that code wraps instead of scrolling sideways (`-openRepo contoso-ios`, Sources/App.swift).
+
     @main
     struct ContosoApp: App {
         var body: some Scene {

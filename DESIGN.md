@@ -213,7 +213,7 @@ The diff palette follows GitHub: line background, a stronger word-level highligh
 
 **`ErrorBanner`**: `ContentUnavailableView` with a `載入失敗` title, the error text, and a `重試` glass-prominent button. Use it for every failed load, not custom error views. Empty states use `ContentUnavailableView` too (for example `.search(text:)`).
 
-**Diff viewer**: unified on narrow widths and split when the diff pane is wide enough, measured on the pane itself. Gutter 44pt. Word-level highlights sit on the line tint.
+**Diff viewer**: unified on narrow widths and split when the diff pane is wide enough, measured on the pane itself. Gutter 44pt. Word-level highlights sit on the line tint. Lines wrap by default (`diff.wrapLines`); turning wrap off is the only way a diff scrolls sideways.
 
 **Markdown (web renderer)**: descriptions and comments render in a `WKWebView` styled by `web/src/style.css`, which uses system fonts (`-apple-system-body`), 10px radius on code blocks, tables and details, and its own light/dark variables.
 
@@ -231,6 +231,7 @@ The diff palette follows GitHub: line background, a stronger word-level highligh
 - Don't put plain status colours as text on their own tint; use `*OnTint` through `Tone`.
 - Don't add a third iPad column, shadows on non-draggable things, glass inside lists, or custom fonts.
 - Don't use fixed point sizes for UI text (only code and tiny badge glyphs use them).
+- Don't make a page pan in two directions. Pages scroll vertically only; long code and diff lines wrap, keeping their line number on the first row. The user found free up/down/left/right panning made pages feel unplanned. Horizontal scrolling is only for a single strip of chips, columns or breadcrumbs.
 
 ## Iteration guide
 

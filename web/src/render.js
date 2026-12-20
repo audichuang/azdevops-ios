@@ -208,6 +208,26 @@ async function renderMermaid(root) {
 
 function reportHeight() { post('height', Math.ceil(document.getElementById('content').getBoundingClientRect().height)); }
 
+// Splits highlighted HTML at newlines, closing and reopening the spans a line break falls inside
+// (multi-line comments and strings). Each line keeps its trailing "\n" so copying the text is unchanged.
+function splitLines(html) {
+  const lines = [], open = [];
+  let cur = '';
+  for (const tok of html.split(/(<span[^>]*>|<\/span>|\n)/)) {
+    if (!tok) continue;
+    if (tok === '\n') {
+      lines.push(cur + '</span>'.repeat(open.length) + '\n');
+      cur = open.join('');
+    } else {
+      if (tok.startsWith('<span')) open.push(tok);
+      else if (tok === '</span>') open.pop();
+      cur += tok;
+    }
+  }
+  if (cur.replace(/<[^>]*>/g, '')) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+
 window.AzRender = {
   render(opts) {
     ctx = {
@@ -224,9 +244,12 @@ window.AzRender = {
     const el = document.getElementById('content');
     el.innerHTML = DOMPurify.sanitize(raw, ALLOWED);
     if (opts.sourceLanguage) {
+      // One block per source line so long lines wrap (no sideways panning) and numbers stay aligned.
       const code = el.querySelector('pre code');
-      const count = code.textContent.replace(/\n$/, '').split('\n').length;
-      code.dataset.lines = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+      const lines = splitLines(code.innerHTML);
+      code.innerHTML = lines.map(l => '<span class="line">' + l + '</span>').join('');
+      code.classList.add('numbered');
+      code.style.setProperty('--gutter', String(lines.length).length + 'ch');
     } else {
       rewriteDOM(el); toc(el);
     }
