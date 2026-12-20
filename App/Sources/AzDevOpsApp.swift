@@ -7,6 +7,7 @@ struct AzDevOpsApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(DebugWidth())
                 .environment(session)
                 .task { await session.restore() }
         }
