@@ -89,8 +89,10 @@ final class CardDetailModel {
                     states = fetched
                 }
             }
+        } catch is CancellationError {
+            return
         } catch {
-            if !(error is CancellationError) { self.error = error }
+            if !Task.isCancelled { self.error = error }
         }
         loading = false
     }
