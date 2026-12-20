@@ -365,8 +365,9 @@ final class PullRequestDetailModel {
         }
         let prId = pr.id
         let repoId = pr.repository.id
+        let voted: Reviewer
         do {
-            try await client.vote(pr, reviewerId: reviewerId, vote: vote)
+            voted = try await client.vote(pr, reviewerId: reviewerId, vote: vote)
         } catch let e as APIError where e.typeKey == "GitPullRequestStaleException" {
             await load(client)
             actionError = "Pull Request 已被別人更新，已重新整理，請再操作一次。"
@@ -375,8 +376,8 @@ final class PullRequestDetailModel {
             actionError = error.localizedDescription
             return false
         }
-        pr = pr.withVote(vote, for: reviewerId)
-        onMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: reviewerId, vote: vote))
+        pr = pr.withVote(vote, for: reviewerId, reviewer: voted)
+        onMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: reviewerId, vote: vote, reviewer: voted))
         if await load(client) {
             onMutation(.updated(pr))
         }

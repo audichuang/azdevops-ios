@@ -132,10 +132,10 @@ struct PullRequestsScreen: View {
         me: String?
     ) -> [PullRequest] {
         switch mutation.kind {
-        case let .voted(prId, repositoryId, reviewerId, vote):
+        case let .voted(prId, repositoryId, reviewerId, vote, reviewer):
             return prs.map { pr in
                 guard pr.id == prId && pr.repository.id == repositoryId else { return pr }
-                return pr.withVote(vote, for: reviewerId)
+                return pr.withVote(vote, for: reviewerId, reviewer: reviewer)
             }
         case let .updated(updated):
             var next = prs

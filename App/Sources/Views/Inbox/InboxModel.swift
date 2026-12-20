@@ -112,7 +112,7 @@ final class InboxModel {
     /// Applies a PR write mutation immediately so returning to the inbox reflects the new vote/status before network reload finishes.
     func applyMutation(_ mutation: PullRequestMutation, me: String?) {
         switch mutation.kind {
-        case let .voted(prId, repoId, reviewerId, vote):
+        case let .voted(prId, repoId, reviewerId, vote, _):
             if let me, reviewerId == me, vote != .none {
                 awaitingReview.removeAll { $0.id == prId && $0.repository.id == repoId }
             }

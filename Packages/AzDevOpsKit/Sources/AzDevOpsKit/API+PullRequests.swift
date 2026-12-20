@@ -71,9 +71,10 @@ extension AzureClient {
         return TextFileCheck.plainText(bytes)
     }
 
-    public func vote(_ pr: PullRequest, reviewerId: String, vote: Vote) async throws {
+    @discardableResult
+    public func vote(_ pr: PullRequest, reviewerId: String, vote: Vote) async throws -> Reviewer {
         struct Body: Encodable { let vote: Int }
-        _ = try await data("PUT", url(base, prBase(pr) + "/reviewers/\(reviewerId)"), body: .json(JSONEncoder().encode(Body(vote: vote.rawValue))))
+        return try await send("PUT", url(base, prBase(pr) + "/reviewers/\(reviewerId)"), json: Body(vote: vote.rawValue))
     }
 
     public struct PullRequestUpdate: Encodable, Sendable {

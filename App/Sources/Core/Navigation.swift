@@ -57,7 +57,7 @@ extension SidebarItem {
 struct PullRequestMutation: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case updated(PullRequest)
-        case voted(prId: Int, repositoryId: String, reviewerId: String, vote: Vote)
+        case voted(prId: Int, repositoryId: String, reviewerId: String, vote: Vote, reviewer: Reviewer? = nil)
     }
 
     let sequence: Int
@@ -177,9 +177,9 @@ final class AppRouter {
             if let last = lastCreatedPullRequest, last.id == pr.id && last.repository.id == pr.repository.id {
                 lastCreatedPullRequest = pr
             }
-        case let .voted(prId, repoId, reviewerId, vote):
+        case let .voted(prId, repoId, reviewerId, vote, reviewer):
             if let last = lastCreatedPullRequest, last.id == prId && last.repository.id == repoId {
-                lastCreatedPullRequest = last.withVote(vote, for: reviewerId)
+                lastCreatedPullRequest = last.withVote(vote, for: reviewerId, reviewer: reviewer)
             }
         }
     }

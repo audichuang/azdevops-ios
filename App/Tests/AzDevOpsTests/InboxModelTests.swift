@@ -284,7 +284,7 @@ struct InboxModelTests {
                 let url = request.url!
                 let path = url.path()
                 if request.httpMethod == "PUT", path.contains("/reviewers/") {
-                    return (Data("{}".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    return (Data(#"{"id": "me", "displayName": "Rme", "vote": 10}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
                 }
                 if path.hasSuffix("/pullrequests/9") {
                     if failGetPR {
@@ -309,7 +309,10 @@ struct InboxModelTests {
             inbox.applyMutation(PullRequestMutation(sequence: published.count, kind: kind), me: "me")
         }
         #expect(ok == true)
-        #expect(published == [.voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved)])
+        #expect(published.count == 1)
+        if case let .voted(_, _, reviewerId, vote, reviewer) = published[0] {
+            #expect(reviewerId == "me" && vote == .approved && reviewer?.id == "me")
+        } else { Issue.record("expected .voted") }
         #expect(inbox.awaitingReview.isEmpty)
         #expect(model.pr.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
 
@@ -322,7 +325,9 @@ struct InboxModelTests {
         }
         #expect(ok2 == true)
         #expect(published2.count == 2)
-        #expect(published2[0] == .voted(prId: 9, repositoryId: "r1", reviewerId: "me", vote: .approved))
+        if case let .voted(_, _, reviewerId, vote, _) = published2[0] {
+            #expect(reviewerId == "me" && vote == .approved)
+        } else { Issue.record("expected .voted first") }
         if case let .updated(updatedPR) = published2[1] {
             #expect(updatedPR.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
         } else {
@@ -335,6 +340,32 @@ struct InboxModelTests {
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 (Data(#"{"message":"Vote failed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
             }
+    @Test func voteByNonReviewerAddsThemEvenWhenFollowUpReloadFails() async throws {
+        final class Transport401: Transport, @unchecked Sendable {
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                if request.httpMethod == "PUT", url.path().contains("/reviewers/") {
+                    return (Data(#"{"id": "me", "displayName": "Rme", "vote": 10}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                return (Data(#"{"message":"down"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let initialPR = try pr(id: 9, reviewers: "[\(reviewer("other", vote: 0))]")
+        let client = AzureClient(organization: "org", token: "t", transport: Transport401())
+        let model = PullRequestDetailModel(pr: initialPR)
+        var published: [PullRequestMutation.Kind] = []
+        let ok = await model.vote(.approved, reviewerId: "me", client: client) { published.append($0) }
+        #expect(ok == true)
+        #expect(model.pr.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
+        #expect(model.pr.reviewers?.count == 2)
+        #expect(published.count == 1)
+        let list = PullRequestsScreen.applying(
+            PullRequestMutation(sequence: 1, kind: published[0]),
+            to: [initialPR], status: .active, scope: .all, me: "me"
+        )
+        #expect(list.first?.reviewers?.first(where: { $0.id == "me" })?.voteValue == .approved)
+    }
+
         }
 
         let samplePR = try pr(id: 14, reviewers: "[\(reviewer("me", vote: 0))]")

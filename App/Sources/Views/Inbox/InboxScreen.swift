@@ -106,8 +106,8 @@ struct InboxScreen: View {
         if session.isDemo { actionError = "示範資料不會送出變更。"; return }
         guard let client = session.client, let me = session.myIdentityId else { return }
         do {
-            try await client.vote(pr, reviewerId: me, vote: .approved)
-            router.publishPRMutation(.voted(prId: pr.id, repositoryId: pr.repository.id, reviewerId: me, vote: .approved))
+            let voted = try await client.vote(pr, reviewerId: me, vote: .approved)
+            router.publishPRMutation(.voted(prId: pr.id, repositoryId: pr.repository.id, reviewerId: me, vote: .approved, reviewer: voted))
             await reload()
         } catch { actionError = error.localizedDescription }
     }

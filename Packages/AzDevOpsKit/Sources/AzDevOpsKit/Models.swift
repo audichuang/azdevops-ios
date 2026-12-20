@@ -112,12 +112,19 @@ public struct PullRequest: Decodable, Sendable, Hashable, Identifiable {
     public var targetBranch: String { targetRefName.replacingOccurrences(of: "refs/heads/", with: "") }
     public var projectName: String { repository.project?.name ?? "" }
 
-    public func withVote(_ vote: Vote, for reviewerId: String) -> PullRequest {
+    /// `reviewer` is appended when the voter was not yet on the PR (a vote adds them server-side).
+    public func withVote(_ vote: Vote, for reviewerId: String, reviewer: Reviewer? = nil) -> PullRequest {
         var copy = self
-        if var list = copy.reviewers, let idx = list.firstIndex(where: { $0.id == reviewerId }) {
+        var list = copy.reviewers ?? []
+        if let idx = list.firstIndex(where: { $0.id == reviewerId }) {
             list[idx].vote = vote.rawValue
-            copy.reviewers = list
+        } else if var added = reviewer, added.id == reviewerId {
+            added.vote = vote.rawValue
+            list.append(added)
+        } else {
+            return copy
         }
+        copy.reviewers = list
         return copy
     }
 }
