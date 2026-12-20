@@ -6,6 +6,7 @@ public struct PatchOp: Encodable, Sendable {
     public let value: JSONValue?
     public init(_ op: String, _ path: String, _ value: JSONValue? = nil) { self.op = op; self.path = path; self.value = value }
     public static func set(_ field: String, _ value: String) -> PatchOp { .init("add", "/fields/" + field, .string(value)) }
+    public static func remove(_ field: String) -> PatchOp { .init("remove", "/fields/" + field) }
     public static func test(rev: Int) -> PatchOp { .init("test", "/rev", .number(Double(rev))) }
 }
 

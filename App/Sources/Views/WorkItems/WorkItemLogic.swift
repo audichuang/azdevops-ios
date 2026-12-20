@@ -31,10 +31,21 @@ struct WorkItemDraft: Equatable {
         if assignee?.id != old.assignee?.id { ops.append(.set("System.AssignedTo", assignee.map { $0.uniqueName ?? $0.displayName } ?? "")) }
         if area != old.area, !area.isEmpty { ops.append(.set("System.AreaPath", area)) }
         if iteration != old.iteration, !iteration.isEmpty { ops.append(.set("System.IterationPath", iteration)) }
-        if priority != old.priority, let priority { ops.append(PatchOp("add", "/fields/Microsoft.VSTS.Common.Priority", .number(Double(priority)))) }
+        if priority != old.priority {
+            if let priority {
+                ops.append(PatchOp("add", "/fields/Microsoft.VSTS.Common.Priority", .number(Double(priority))))
+            } else {
+                ops.append(.remove("Microsoft.VSTS.Common.Priority"))
+            }
+        }
         if tags != old.tags { ops.append(.set("System.Tags", tags.joined(separator: "; "))) }
-        if effort != old.effort, let effort {
-            ops.append(PatchOp("add", "/fields/" + (item.effortField ?? "Microsoft.VSTS.Scheduling.StoryPoints"), .number(effort)))
+        if effort != old.effort {
+            let field = item.effortField ?? "Microsoft.VSTS.Scheduling.StoryPoints"
+            if let effort {
+                ops.append(PatchOp("add", "/fields/" + field, .number(effort)))
+            } else {
+                ops.append(.remove(field))
+            }
         }
         guard !ops.isEmpty else { return [] }
         return (item.rev.map { [PatchOp.test(rev: $0)] } ?? []) + ops

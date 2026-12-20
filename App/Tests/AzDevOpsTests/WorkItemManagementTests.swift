@@ -60,6 +60,43 @@ private extension WorkItemTypeInfo {
         #expect(draft.patchOps(from: scrum).last?.path == "/fields/Microsoft.VSTS.Scheduling.Effort")
     }
 
+    @Test func clearingPriorityAndEffortEmitsRemoveOpsWithRevTestFirst() throws {
+        var fields: [String: JSONValue] = [
+            "System.Title": .string("Item 10"), "System.WorkItemType": .string("User Story"), "System.State": .string("Active"),
+            "System.Tags": .string(""), "System.IterationPath": .string("P\\Sprint 1"), "System.AreaPath": .string("P"), "System.TeamProject": .string("P"),
+            "Microsoft.VSTS.Common.Priority": .number(2),
+            "Microsoft.VSTS.Scheduling.Effort": .number(5),
+        ]
+        let wi = WorkItem(id: 10, rev: 7, fields: fields)
+        var draft = WorkItemDraft(item: wi)
+        draft.priority = nil
+        draft.effort = nil
+
+        let ops = draft.patchOps(from: wi)
+        try #require(ops.count == 3)
+        #expect(ops[0].op == "test" && ops[0].path == "/rev" && ops[0].value == .number(7))
+        #expect(ops[1].op == "remove" && ops[1].path == "/fields/Microsoft.VSTS.Common.Priority" && ops[1].value == nil)
+        #expect(ops[2].op == "remove" && ops[2].path == "/fields/Microsoft.VSTS.Scheduling.Effort" && ops[2].value == nil)
+
+        // Verify JSON encoding omits value on remove ops
+        let encoded = try JSONEncoder().encode(ops)
+        let json = try #require(JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        #expect(json[1]["op"] as? String == "remove")
+        #expect(json[1]["path"] as? String == "/fields/Microsoft.VSTS.Common.Priority")
+        #expect(json[1]["value"] == nil)
+
+        // Clearing StoryPoints when StoryPoints is the effort field
+        fields.removeValue(forKey: "Microsoft.VSTS.Scheduling.Effort")
+        fields["Microsoft.VSTS.Scheduling.StoryPoints"] = .number(3)
+        let agile = WorkItem(id: 11, rev: 2, fields: fields)
+        var agileDraft = WorkItemDraft(item: agile)
+        agileDraft.effort = nil
+        let agileOps = agileDraft.patchOps(from: agile)
+        try #require(agileOps.count == 2)
+        #expect(agileOps[0].op == "test" && agileOps[0].path == "/rev" && agileOps[0].value == .number(2))
+        #expect(agileOps[1].op == "remove" && agileOps[1].path == "/fields/Microsoft.VSTS.Scheduling.StoryPoints" && agileOps[1].value == nil)
+    }
+
     @Test func tagsAreTrimmedDeduplicatedAndSemicolonFree() {
         #expect(WorkItemDraft.adding(tag: "  ios ", to: ["a"]) == ["a", "ios"])
         #expect(WorkItemDraft.adding(tag: "IOS", to: ["ios"]) == ["ios"])
