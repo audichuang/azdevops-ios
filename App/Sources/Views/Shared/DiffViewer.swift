@@ -208,6 +208,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     fileSummaryCluster
                     Spacer(minLength: 4)
                     headerTrailing()
+                        .fixedSize()
                 }
                 HStack(spacing: 8) {
                     if showModePickerInHeader {
@@ -261,6 +262,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     }
                 }
                 .font(.caption.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(.fill.tertiary, in: .capsule)
@@ -406,7 +409,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         .frame(minHeight: rowHeight)
         .padding(.vertical, 1)
         .padding(.trailing, 16)
-        .frame(minWidth: max(viewportWidth, 300), alignment: .leading)
+        .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
         .background(lineBackground(line.kind))
         .contextMenu {
             if let adapter = threadAdapter {
@@ -500,7 +503,6 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
                     .frame(width: halfWidth)
 
                     Divider()
@@ -512,9 +514,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
                     .frame(width: halfWidth)
                 }
+                .frame(height: 26)
                 .background(Color(.secondarySystemBackground))
 
                 Divider()
@@ -629,14 +631,15 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         inlineThreadCard(thread, maxWidth: halfWidth - 24)
                             .frame(width: halfWidth, alignment: .leading)
                         Divider()
-                        Color.clear.frame(width: halfWidth)
+                        Color.clear.frame(width: halfWidth, height: 1)
                     } else {
-                        Color.clear.frame(width: halfWidth)
+                        Color.clear.frame(width: halfWidth, height: 1)
                         Divider()
                         inlineThreadCard(thread, maxWidth: halfWidth - 24)
                             .frame(width: halfWidth, alignment: .leading)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 inlineThreadCard(thread, maxWidth: min(max(viewportWidth - 24, 280), 620))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -712,7 +715,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         .frame(minHeight: rowHeight)
         .padding(.vertical, 1)
         .padding(.trailing, 16)
-        .frame(minWidth: max(viewportWidth, 300), alignment: .leading)
+        .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
         .background(fullFileRowBackground(line.status))
         .overlay(alignment: .topLeading) {
             if line.deletedBeforeCount > 0 {
@@ -749,7 +752,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .frame(minWidth: max(viewportWidth, 300), alignment: .leading)
+            .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.08))
             .overlay(alignment: .top) { Divider() }
             .overlay(alignment: .bottom) { Divider() }

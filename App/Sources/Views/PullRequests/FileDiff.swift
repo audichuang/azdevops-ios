@@ -11,6 +11,7 @@ struct PRFilesWorkspaceView: View {
 
     @Environment(Session.self) private var session
     @State private var collapsedFolders: Set<String> = []
+    @State private var showFileTree = true
     @State private var composer: CommentTarget?
 
     private var orderedFiles: [ChangeEntry] { model.orderedFiles }
@@ -19,11 +20,13 @@ struct PRFilesWorkspaceView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            fileTreeSidebar
-                .frame(width: 256)
-                .background(Color(.secondarySystemBackground).opacity(0.55))
+            if showFileTree {
+                fileTreeSidebar
+                    .frame(width: 248)
+                    .background(Color(.secondarySystemBackground).opacity(0.55))
 
-            Divider()
+                Divider()
+            }
 
             rightDiffPane
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -113,6 +116,17 @@ struct PRFilesWorkspaceView: View {
                 showModePickerInHeader: true
             ) {
                 HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) { showFileTree.toggle() }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
+                    .help(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
+
                     viewedButton(for: change)
                     prevNextControls
                     Button {
@@ -138,13 +152,14 @@ struct PRFilesWorkspaceView: View {
         return Button {
             model.toggleViewed(change.displayPath)
         } label: {
-            Label(viewed ? "已檢視" : "標記已檢視", systemImage: viewed ? "checkmark.circle.fill" : "circle")
-                .font(.caption.weight(.medium))
+            Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
+                .font(.caption.weight(.semibold))
         }
         .buttonStyle(.bordered)
         .tint(viewed ? .green : .secondary)
         .controlSize(.small)
         .accessibilityLabel(viewed ? "已檢視，點擊取消" : "標記為已檢視")
+        .help(viewed ? "已檢視" : "標記為已檢視")
     }
 
     private var prevNextControls: some View {
@@ -166,6 +181,8 @@ struct PRFilesWorkspaceView: View {
                 Text(pos)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, 4)
             }
 
