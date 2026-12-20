@@ -63,9 +63,19 @@ extension AzureClient {
         try await data("GET", gitURL(repository, "blobs/\(objectId)"), accept: "application/octet-stream")
     }
 
+    public func latestDefaultCommit(in repo: CodeRepository) async throws -> GitCommit? {
+        // Without an item version Azure includes other branches, even when a default is configured.
+        guard let name = repo.defaultName else { return nil }
+        return try await commits(repository: repo.id, version: name, type: "branch", skip: 0, top: 1).first
+    }
+
     public func commits(repository: String, ref: GitRef, skip: Int, top: Int) async throws -> [GitCommit] {
+        try await commits(repository: repository, version: ref.shortName, type: ref.versionType, skip: skip, top: top)
+    }
+
+    private func commits(repository: String, version: String, type: String, skip: Int, top: Int) async throws -> [GitCommit] {
         let endpoint = gitURL(repository, "commits", [
-            "searchCriteria.itemVersion.version": ref.shortName, "searchCriteria.itemVersion.versionType": ref.versionType,
+            "searchCriteria.itemVersion.version": version, "searchCriteria.itemVersion.versionType": type,
             "searchCriteria.includeUserImageUrl": "true", "$top": String(top), "$skip": String(skip),
         ])
         return try await get(endpoint, as: ValueList<GitCommit>.self).value

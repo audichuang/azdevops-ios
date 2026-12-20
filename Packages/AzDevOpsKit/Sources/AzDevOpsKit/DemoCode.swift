@@ -37,6 +37,9 @@ enum DemoCode {
         "app": app, "readme": readme,
         "home": "import SwiftUI\n\nstruct Home: View {\n    var body: some View { Text(\"首頁\") }\n}",
     ]
+    private static let icon = try? Data(contentsOf: Bundle.module.url(forResource: "CodeIcon", withExtension: "png")!)
+    private static let binary = Data([0x43, 0x54, 0x53, 0, 1, 2, 3, 4])
+    private static let largeSize = 384_000
     private static let ids = ["91ad301a", "64bd5ec3", "d91a20c7", "f130a681"]
     private static let messages = ["新增首頁畫面", "更新首頁歡迎詞\n\n登入後顯示新的問候語。", "補上開發指南", "建立 SwiftUI 專案"]
     private static let branches = ["main": 1, "feature/home": 0, "release/2.3": 2]
@@ -48,7 +51,12 @@ enum DemoCode {
 
     private static func snapshot(_ i: Int) -> [String: String] {
         var files = ["/README.md": "readme", "/Sources/App.swift": i < 2 ? "app" : "old"]
-        if i <= 2 { files["/Docs/README.md"] = "guide" }
+        if i <= 2 {
+            files["/Docs/README.md"] = "guide"
+            files["/Docs/AppIcon.png"] = "icon"
+            files["/Docs/Examples/index.bin"] = "binary"
+            files["/Docs/Examples/trace.log"] = "large"
+        }
         if i == 0 { files["/Sources/Home.swift"] = "home" }
         return files
     }
@@ -93,10 +101,20 @@ enum DemoCode {
             return try list(rows)
         }
         if path.contains("/trees/") {
-            let entries: [[String: Any]] = blobs.map { ["objectId": $0.key, "size": $0.value.utf8.count] }
+            var entries: [[String: Any]] = blobs.map { ["objectId": $0.key, "size": $0.value.utf8.count] }
+            entries.append(["objectId": "icon", "size": icon?.count ?? 0])
+            entries.append(["objectId": "binary", "size": binary.count])
+            entries.append(["objectId": "large", "size": largeSize])
             return try json(["treeEntries": entries])
         }
-        if path.contains("/blobs/") { return blobs[url.lastPathComponent].map { Data($0.utf8) } }
+        if path.contains("/blobs/") {
+            switch url.lastPathComponent {
+            case "icon": return icon
+            case "binary": return binary
+            case "large": return Data(repeating: 65, count: largeSize)
+            default: return blobs[url.lastPathComponent].map { Data($0.utf8) }
+            }
+        }
         if path.hasSuffix("/commits") {
             let start = head("searchCriteria.itemVersion.version") + (Int(query("$skip") ?? "") ?? 0)
             return try list(ids.indices.dropFirst(start).prefix(Int(query("$top") ?? "") ?? 30).map(commit))

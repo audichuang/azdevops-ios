@@ -144,6 +144,7 @@ public struct GitCommit: Decodable, Sendable, Hashable, Identifiable {
     public let commitId: String
     public let comment: String?
     public let author: GitUserDate?
+    public let committer: GitUserDate?
     public let parents: [String]?
     public var id: String { commitId }
     public struct GitUserDate: Decodable, Sendable, Hashable { public let name: String?; public let email: String?; public let date: Date?; public let imageUrl: String? }
