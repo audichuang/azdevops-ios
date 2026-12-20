@@ -74,6 +74,9 @@ enum DemoCode {
         func list(_ rows: [[String: Any]]) throws -> Data { try json(["value": rows]) }
 
         if path.hasSuffix("/repositories") {
+            // Only handle org-wide /<org>/_apis/git/repositories; let project-scoped
+            // /<org>/<project>/_apis/git/repositories fall through to DemoData.repositories.
+            guard path.split(separator: "/").count == 4 else { return nil }
             return try list([["id": "r1", "name": "contoso-ios", "project": ["id": "p1", "name": "Contoso App"],
                               "webUrl": "https://dev.azure.com/contoso-demo/Contoso%20App/_git/contoso-ios",
                               "defaultBranch": "refs/heads/main", "size": 26420, "lastUpdateTime": DemoData.date(1)]])
