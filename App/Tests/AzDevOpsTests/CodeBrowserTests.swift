@@ -192,4 +192,50 @@ struct CodeBrowserTests {
             return
         }
     }
+
+    @Test func repoScreenCommitsStateHandlesEmptyRepoAndRefsFailure() async throws {
+        struct StubTransport: Transport {
+            let handler: @Sendable (URLRequest) async throws -> (Data, Int)
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let (data, code) = try await handler(request)
+                return (data, HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let repo = try #require(try await demo.repositories().first)
+
+        // 1. Refs failure -> .failed (not stuck loading).
+        let failClient = AzureClient(organization: "org", token: "t", transport: StubTransport { _ in
+            throw URLError(.notConnectedToInternet)
+        })
+        let failingBrowser = CodeBrowser(repo: repo, client: failClient)
+        guard case .loading = RepoScreen.commitsState(for: failingBrowser) else {
+            Issue.record("Expected loading before reload")
+            return
+        }
+        await failingBrowser.reload()
+        guard case .failed = RepoScreen.commitsState(for: failingBrowser) else {
+            Issue.record("Expected failed state after refs error")
+            return
+        }
+
+        // 2. Empty repo (0 branches, 0 tags) -> .empty (not stuck loading).
+        let emptyClient = AzureClient(organization: "org", token: "t", transport: StubTransport { _ in
+            (Data(#"{"value":[]}"#.utf8), 200)
+        })
+        let emptyBrowser = CodeBrowser(repo: repo, client: emptyClient)
+        await emptyBrowser.reload()
+        guard case .empty = RepoScreen.commitsState(for: emptyBrowser) else {
+            Issue.record("Expected empty state for repo with no refs")
+            return
+        }
+
+        // 3. Populated repo -> .ready(ref).
+        let okBrowser = CodeBrowser(repo: repo, client: demo)
+        await okBrowser.reload()
+        guard case let .ready(ref) = RepoScreen.commitsState(for: okBrowser), ref.shortName == "main" else {
+            Issue.record("Expected ready state with main ref")
+            return
+        }
+    }
 }

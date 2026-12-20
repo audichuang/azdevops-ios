@@ -3,12 +3,26 @@ import AzDevOpsKit
 
 /// One repository section (files, branches or commits) for the iPad sidebar leaf. Folders, files and commits push in this column.
 struct RepoScreen: View {
+    enum CommitsRootState {
+        case loading
+        case failed(Error)
+        case empty
+        case ready(GitRef)
+    }
+
     let repo: CodeRepository
     let section: RepoSection
     @Environment(Session.self) private var session
     @State private var browser: CodeBrowser?
     @State private var codePath: [CodeRoute] = []
     @State private var navPath = NavigationPath()
+
+    static func commitsState(for browser: CodeBrowser) -> CommitsRootState {
+        if let error = browser.error, !browser.loaded { return .failed(error) }
+        if let ref = browser.current { return .ready(ref) }
+        if browser.loaded { return .empty }
+        return .loading
+    }
 
     private var pathBinding: Binding<[CodeRoute]> {
         Binding(
@@ -44,8 +58,23 @@ struct RepoScreen: View {
         case .files: FolderView(browser: browser, folder: browser.folder, wide: false, path: pathBinding).id(browser.repo.id)
         case .branches: BranchList(browser: browser, path: pathBinding, wide: false)
         case .commits:
-            if let ref = browser.current { CommitList(browser: browser, ref: ref).id(ref) }
-            else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            switch Self.commitsState(for: browser) {
+            case let .failed(error):
+                ErrorBanner(error: error) { Task { await browser.reload() } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("提交紀錄")
+                    .navigationBarTitleDisplayMode(.inline)
+            case let .ready(ref):
+                CommitList(browser: browser, ref: ref).id(ref)
+            case .empty:
+                ContentUnavailableView("存放庫是空的", systemImage: "tray")
+                    .navigationTitle("提交紀錄")
+                    .navigationBarTitleDisplayMode(.inline)
+            case .loading:
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("提交紀錄")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
         }
     }
 
