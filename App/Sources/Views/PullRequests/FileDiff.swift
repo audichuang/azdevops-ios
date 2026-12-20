@@ -86,14 +86,15 @@ struct PRFilesWorkspaceView: View {
                                     }
                                 }
                             case let .file(change, depth):
-                                PRTreeFileRow(
+                                ChangeFileRow(
                                     change: change,
+                                    showFullPath: false,
                                     depth: depth,
                                     isSelected: selectedChange?.displayPath == change.displayPath,
                                     isViewed: model.isViewed(change.displayPath),
                                     commentCount: model.commentCount(for: change),
-                                    onSelect: { selectedFilePath = change.displayPath },
-                                    onToggleViewed: { model.toggleViewed(change.displayPath) }
+                                    onToggleViewed: { model.toggleViewed(change.displayPath) },
+                                    onSelect: { selectedFilePath = change.displayPath }
                                 )
                             }
                         }
@@ -391,15 +392,16 @@ struct PRFilesCompactListView: View {
                                 }
                             }
                         case let .file(change, depth):
-                            PRTreeFileRow(
+                            ChangeFileRow(
                                 change: change,
+                                showFullPath: false,
                                 depth: depth,
                                 isSelected: false,
                                 isViewed: model.isViewed(change.displayPath),
                                 commentCount: model.commentCount(for: change),
                                 showChevron: true,
-                                onSelect: { onOpenFile(change.displayPath) },
-                                onToggleViewed: { model.toggleViewed(change.displayPath) }
+                                onToggleViewed: { model.toggleViewed(change.displayPath) },
+                                onSelect: { onOpenFile(change.displayPath) }
                             )
                         }
                     }
@@ -668,92 +670,6 @@ private struct PRFolderRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct PRTreeFileRow: View {
-    let change: ChangeEntry
-    let depth: Int
-    let isSelected: Bool
-    let isViewed: Bool
-    let commentCount: Int
-    var showChevron: Bool = false
-    let onSelect: () -> Void
-    let onToggleViewed: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onToggleViewed) {
-                Image(systemName: isViewed ? "checkmark.circle.fill" : "circle")
-                    .font(.subheadline)
-                    .foregroundStyle(isViewed ? Color.green : Color(.tertiaryLabel))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isViewed ? "取消已檢視 \(change.fileName)" : "標記已檢視 \(change.fileName)")
-
-            Button(action: onSelect) {
-                HStack(spacing: 8) {
-                    Text(change.changeBadge)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(badgeTint)
-                        .frame(width: 18, height: 18)
-                        .background(badgeTint.opacity(0.15), in: .rect(cornerRadius: 4))
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(change.fileName)
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .foregroundStyle(isViewed && !isSelected ? .secondary : .primary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if change.isRename, let original = change.originalPath {
-                            Text("← \(original.split(separator: "/").last.map(String.init) ?? original)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
-
-                    if commentCount > 0 {
-                        HStack(spacing: 2) {
-                            Image(systemName: "bubble.left.fill")
-                                .font(.system(size: 9))
-                            Text("\(commentCount)")
-                                .font(.caption2.monospacedDigit())
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(.fill.tertiary, in: .capsule)
-                    }
-
-                    if showChevron {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.leading, CGFloat(depth) * 14 + 8)
-        .padding(.trailing, 10)
-        .padding(.vertical, 8)
-        .background(
-            isSelected
-                ? AnyShapeStyle(Color.accentColor.opacity(0.14))
-                : (showChevron ? AnyShapeStyle(.background.secondary) : AnyShapeStyle(.clear)),
-            in: .rect(cornerRadius: 10)
-        )
-    }
-
-    private var badgeTint: Color {
-        if change.isAdd { return .green }
-        if change.isDelete { return .red }
-        if change.isRename { return .purple }
-        return .orange
     }
 }
 
