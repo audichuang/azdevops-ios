@@ -7,8 +7,11 @@ struct FolderView: View {
     let wide: Bool
     @Binding var path: [CodeRoute]
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var listing: Loadable<CodeFolder> = .loading
     @State private var pullRequestSource: GitRef?
+    @State private var createdPRToOpen: PullRequest?
     @State private var openedCreatePRHook = false
 
     private struct Location: Hashable {
@@ -56,6 +59,26 @@ struct FolderView: View {
                         .controlSize(.small)
                     }
                     .padding(.vertical, 4)
+                }
+                if let created = router.lastCreatedPullRequest, created.repository.id == browser.repo.id {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("已建立 PR !\(created.id)")
+                                .font(.subheadline.weight(.semibold))
+                            Text(created.title)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Button("開啟") {
+                            router.requestOpenPullRequest(created, isRegular: horizontalSizeClass == .regular)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 2)
                 }
             }
             if let error = browser.error, !browser.loaded {
@@ -106,9 +129,14 @@ struct FolderView: View {
             await browser.reload()
             if let ref = browser.current, ref == old { await load(ref) }
         }
-        .sheet(item: $pullRequestSource) { branch in
+        .sheet(item: $pullRequestSource, onDismiss: {
+            guard let pr = createdPRToOpen else { return }
+            createdPRToOpen = nil
+            session.pullRequestsRefreshToken += 1
+            router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+        }) { branch in
             CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
-                session.openPullRequest(pr)
+                createdPRToOpen = pr
             }
         }
         .onChange(of: browser.current, initial: true) { _, ref in

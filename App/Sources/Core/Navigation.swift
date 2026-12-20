@@ -78,10 +78,34 @@ final class AppRouter {
     /// Latest PR mutation published after a successful vote, status, draft, or completion write.
     var latestPRMutation: PullRequestMutation?
     private var prMutationSequence = 0
+    /// PR waiting to be pushed once the PR destination column/tab has mounted (after any sheet has dismissed).
+    var pendingPullRequestToOpen: PullRequest?
+    /// Most recently created PR so its number and reopen entry stay reachable even if the user returns to Code.
+    var lastCreatedPullRequest: PullRequest?
 
     func publishPRMutation(_ kind: PullRequestMutation.Kind) {
         prMutationSequence += 1
         latestPRMutation = PullRequestMutation(sequence: prMutationSequence, kind: kind)
+    }
+
+    /// Single-state handoff to open a newly created (or existing) PR after its sheet has finished dismissing.
+    func requestOpenPullRequest(_ pr: PullRequest, isRegular: Bool) {
+        lastCreatedPullRequest = pr
+        pendingPullRequestToOpen = pr
+        if isRegular {
+            expanded.insert("pr")
+            selection = .pr(.all)
+        } else {
+            compactTab = .pullRequests
+        }
+    }
+
+    /// Consumes the pending PR once the target PR list is ready. Only the "全部" scope consumes on iPad.
+    func consumePendingPullRequest(for fixedScope: PullRequestsScreen.Scope?) -> PullRequest? {
+        guard let pr = pendingPullRequestToOpen else { return nil }
+        if let fixedScope, fixedScope != .all { return nil }
+        pendingPullRequestToOpen = nil
+        return pr
     }
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {

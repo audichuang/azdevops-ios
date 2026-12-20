@@ -29,11 +29,11 @@ struct MainTabs: View {
         .sheet(isPresented: $router.showSettings) { SettingsScreen() }
         .sheet(isPresented: $router.showProjects) { ProjectSwitcher() }
         .onChange(of: sizeClass) { _, new in syncSelection(regular: new == .regular) }
-        // A just-created PR opens in the PR section (iPad: sidebar "全部", iPhone: PR tab); PullRequestsScreen pushes it.
+        // Forward legacy session-level PR open requests into the single AppRouter handoff.
         .onChange(of: session.pendingPullRequest?.id) { _, id in
-            guard id != nil else { return }
-            if sizeClass == .regular { router.selection = .pr(.all); router.expanded.insert("pr") }
-            else { router.compactTab = .pullRequests }
+            guard id != nil, let pr = session.pendingPullRequest else { return }
+            session.pendingPullRequest = nil
+            router.requestOpenPullRequest(pr, isRegular: sizeClass == .regular)
         }
     }
 

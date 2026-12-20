@@ -55,9 +55,12 @@ struct BranchList: View {
     @Binding var path: [CodeRoute]
     let wide: Bool
     @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var search = ""
     @State private var source: BranchSource?
     @State private var pullRequestSource: GitRef?
+    @State private var createdPRToOpen: PullRequest?
     @State private var removal: GitRef?
     @State private var deleting = false
     @State private var message: String?
@@ -92,9 +95,14 @@ struct BranchList: View {
             }
         }
         .sheet(item: $source) { CreateBranch(browser: browser, source: $0) }
-        .sheet(item: $pullRequestSource) { branch in
+        .sheet(item: $pullRequestSource, onDismiss: {
+            guard let pr = createdPRToOpen else { return }
+            createdPRToOpen = nil
+            session.pullRequestsRefreshToken += 1
+            router.requestOpenPullRequest(pr, isRegular: horizontalSizeClass == .regular)
+        }) { branch in
             CreatePullRequestSheet(browser: browser, sourceBranch: branch) { pr in
-                session.openPullRequest(pr)
+                createdPRToOpen = pr
             }
         }
         .disabled(deleting)

@@ -34,8 +34,13 @@ struct PullRequestsScreen: View {
                 }
                 .navigationDestination(for: PullRequest.self) { PullRequestDetailView(pullRequest: $0).id($0.id) }
         }
-        .onAppear { consumePendingPullRequest() }
-        .onChange(of: session.pendingPullRequest?.id) { _, _ in consumePendingPullRequest() }
+        .task(id: router.pendingPullRequestToOpen?.id) {
+            guard router.pendingPullRequestToOpen != nil else { return }
+            // Let NavigationSplitView/NavigationStack finish mounting its column before mutating path.
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            consumePendingPullRequest()
+        }
         .onChange(of: router.latestPRMutation) { _, mutation in
             guard let mutation else { return }
             if case let .loaded(prs) = state {
@@ -49,13 +54,15 @@ struct PullRequestsScreen: View {
     struct TaskKey: Equatable { let scope: Scope; let status: PullRequestStatusFilter; let projects: [String]; let me: String?; let refreshToken: Int }
 
     private func consumePendingPullRequest() {
-        guard let pr = session.pendingPullRequest else { return }
-        // On iPad the router has already switched the sidebar to "全部"; a screen fixed to another scope must not take it.
-        if let fixedScope, fixedScope != .all { return }
-        session.pendingPullRequest = nil
+        guard let pr = router.consumePendingPullRequest(for: fixedScope) else { return }
         if status != .active && status != .all { status = .active }
         if fixedScope == nil { pickedScope = .all }
-        path = [pr]
+        if case let .loaded(prs) = state, !prs.contains(where: { $0.id == pr.id && $0.repository.id == pr.repository.id }) {
+            state = .loaded(([pr] + prs).sorted { $0.creationDate > $1.creationDate })
+        }
+        if path.last?.id != pr.id {
+            path = [pr]
+        }
     }
 
     @ViewBuilder private var list: some View {
@@ -170,7 +177,8 @@ struct PullRequestsScreen: View {
             let unique = lists.filter { seen.insert("\($0.repository.id)/\($0.id)").inserted }
             let sorted = unique.sorted { $0.creationDate > $1.creationDate }
             state = .loaded(sorted)
-            path = path.map { current in sorted.first(where: { $0.id == current.id }) ?? current }
+            let updatedPath = path.map { current in sorted.first(where: { $0.id == current.id }) ?? current }
+            if updatedPath != path { path = updatedPath }
             // Screenshot/automation hook: -openPR <id>
             let args = ProcessInfo.processInfo.arguments
             if path.isEmpty, !openedLaunchPR, let i = args.firstIndex(of: "-openPR"), i + 1 < args.count, let id = Int(args[i + 1]),
