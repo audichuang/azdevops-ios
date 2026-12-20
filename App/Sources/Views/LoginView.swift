@@ -37,6 +37,19 @@ struct LoginView: View {
                             .background(.fill.tertiary, in: .rect(cornerRadius: 14))
                         Text("不填組織時，Token 需要建立在「All accessible organizations」並有 User Profile 讀取權限。需要的權限：Code（讀寫）、Work Items（讀寫）、Project and Team（讀）。")
                             .font(.footnote).foregroundStyle(.secondary)
+                        DisclosureGroup("如何建立 PAT") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("1. 在瀏覽器登入 Azure DevOps，點右上角的 User settings，選 Personal access tokens。")
+                                Text("2. 按 New Token，名稱隨意；Organization 想一次列出全部組織就選 All accessible organizations。")
+                                Text("3. 勾選權限：Code（Read & write）、Work Items（Read & write）、Project and Team（Read）；要看 Pipeline 再加 Build（Read）。")
+                                Text("4. 建立後複製 Token（只會顯示一次）貼到上面的欄位。")
+                                Link("開啟 Token 管理頁（需先填組織名稱）", destination: patPageURL)
+                                    .disabled(organization.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .padding(.top, 6)
+                        }
+                        .font(.footnote.weight(.medium))
                     }
 
                     if let error {
@@ -62,6 +75,11 @@ struct LoginView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private var patPageURL: URL {
+        let org = organization.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        return URL(string: "https://dev.azure.com/\(org)/_usersSettings/tokens") ?? URL(string: "https://dev.azure.com")!
     }
 
     private func signIn() async {

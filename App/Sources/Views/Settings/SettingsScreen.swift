@@ -18,10 +18,12 @@ struct SettingsScreen: View {
                         }
                     }
                 }
-                Section("帳號") {
+                Section {
                     LabeledContent("組織", value: session.organization ?? "")
                     LabeledContent("專案數", value: "\(session.projects.count)")
                     if session.isDemo { Text("目前是示範資料，所有寫入都不會送出。").foregroundStyle(.secondary) }
+                } header: { Text("帳號") } footer: {
+                    if !session.isDemo { Text("要換組織：登出後重新登入。Token 建立在 All accessible organizations 時，組織欄留白就能從清單挑選。專案範圍會依組織與帳號分開記住。") }
                 }
                 Section {
                     Button("登出", role: .destructive) { dismiss(); session.signOut() }
