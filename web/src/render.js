@@ -217,10 +217,19 @@ window.AzRender = {
       mentions: Object.fromEntries(Object.entries(opts.mentions || {}).map(([k, v]) => [k.toLowerCase(), v])),
       editableTasks: !!opts.editableTasks
     };
-    const raw = opts.format === 'html' ? opts.text : md.render(preprocess(opts.text || ''));
+    // Use the fenced-code highlighter directly: Markdown preprocessing would rewrite literal source.
+    const raw = opts.sourceLanguage
+      ? md.options.highlight(opts.text, hljs.getLanguage(opts.sourceLanguage) ? opts.sourceLanguage : 'plaintext')
+      : opts.format === 'html' ? opts.text : md.render(preprocess(opts.text || ''));
     const el = document.getElementById('content');
     el.innerHTML = DOMPurify.sanitize(raw, ALLOWED);
-    rewriteDOM(el); toc(el);
+    if (opts.sourceLanguage) {
+      const code = el.querySelector('pre code');
+      const count = code.textContent.replace(/\n$/, '').split('\n').length;
+      code.dataset.lines = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+    } else {
+      rewriteDOM(el); toc(el);
+    }
     document.body.classList.toggle('compact', !!opts.compact);
     reportHeight();
     renderMermaid(el);

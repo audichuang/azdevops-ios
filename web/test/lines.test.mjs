@@ -144,6 +144,21 @@ test('cross-org links stay https while same-org and plain-text refs become azdev
   assert.equal(noOrgHref, 'https://dev.azure.com/myorg/Proj/_workitems/edit/999');
 });
 
+test('source keeps literal Markdown, multiline highlighting and non-selectable line numbers', () => {
+  const dom = createRenderer();
+  const render = opts => dom.window.AzRender.render(opts);
+  const doc = dom.window.document;
+  const text = 'let n = 1\n\n/* Hello\nworld */\n~~~\n![a](b =10x)\n';
+  render({ text, sourceLanguage: 'swift' });
+  const code = doc.querySelector('pre code');
+  assert.equal(code.textContent, text);
+  assert.equal(code.dataset.lines, '1\n2\n3\n4\n5\n6');
+  assert.ok(code.querySelector('.hljs-keyword'));
+  assert.equal(doc.querySelector('img'), null);
+  render({ text: '~~~swift\nlet n = 1\n~~~' });
+  assert.equal(doc.querySelector('pre code').dataset.lines, undefined);
+});
+
 if (failures > 0) {
   process.exit(1);
 }

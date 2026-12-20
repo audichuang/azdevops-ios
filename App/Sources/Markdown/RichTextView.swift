@@ -8,6 +8,7 @@ struct RichTextView: View {
     let text: String
     var format: Format = .markdown
     var compact = false
+    var sourceLanguage: String? = nil
     /// Non-nil makes task-list checkboxes tappable; receives the 0-based source line and the new state.
     var onToggleTask: ((Int, Bool) -> Void)? = nil
 
@@ -19,7 +20,7 @@ struct RichTextView: View {
     var body: some View {
         RichTextWebView(payload: payload, height: $height, onLink: handle, onToggleTask: onToggleTask, fetch: fetch)
             .frame(height: height)
-            .task(id: text) { mentions = await session.mentionNames(in: [text]) }
+            .task(id: text) { if sourceLanguage == nil { mentions = await session.mentionNames(in: [text]) } }
             .accessibilityElement(children: .contain)
     }
 
@@ -30,6 +31,7 @@ struct RichTextView: View {
             organization: session.organization ?? "",
             mentions: mentions,
             compact: compact,
+            sourceLanguage: sourceLanguage,
             editableTasks: onToggleTask != nil
         )
     }
@@ -49,7 +51,7 @@ struct RichTextView: View {
 extension Notification.Name { static let openAzureLink = Notification.Name("openAzureLink") }
 
 struct RichTextWebView: UIViewRepresentable {
-    struct Payload: Encodable, Equatable { let text: String; let format: String; let organization: String; let mentions: [String: String]; let compact: Bool; let editableTasks: Bool }
+    struct Payload: Encodable, Equatable { let text: String; let format: String; let organization: String; let mentions: [String: String]; let compact: Bool; let sourceLanguage: String?; let editableTasks: Bool }
     let payload: Payload
     @Binding var height: CGFloat
     let onLink: (URL) -> Void
