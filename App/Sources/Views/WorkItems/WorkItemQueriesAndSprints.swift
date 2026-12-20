@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 import AzDevOpsKit
 
 /// Project (and optionally team) menus shared by the queries and sprints sidebars.
@@ -134,18 +135,51 @@ struct QueriesSidebar: View {
 
 // MARK: Sprints
 
+@MainActor @Observable
+final class SprintsSidebarModel {
+    var project: Project?
+    var teams: [Team] = []
+    var team: Team?
+    var iterations: Loadable<[TeamIteration]> = .loading
+
+    func loadTeams(client: AzureClient, workItems: WorkItemsModel) async {
+        guard let project else { return }
+        team = nil; teams = []; workItems.clearSprintSelection()
+        let list = ((try? await client.teams(project: project.id)) ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard !Task.isCancelled, self.project?.id == project.id else { return }
+        teams = list
+        team = list.first { $0.id == project.defaultTeam?.id } ?? list.first
+        if list.isEmpty { iterations = .loaded([]) }
+    }
+
+    func loadIterations(client: AzureClient, workItems: WorkItemsModel) async {
+        guard let project, let team else { return }
+        if workItems.sprintContext?.team.id != team.id {
+            workItems.clearSprintSelection()
+        }
+        iterations = .loading
+        do {
+            let list = try await client.teamIterations(project: project.id, team: team.id)
+            guard !Task.isCancelled && self.project?.id == project.id && self.team?.id == team.id else { return }
+            iterations = .loaded(list)
+            workItems.updateSprintContext(project: project, team: team)
+            if ProcessInfo.processInfo.arguments.contains("-openSprint"), workItems.selectedSprint == nil { workItems.selectedSprint = list.first { $0.frame == .current } }
+        } catch {
+            guard !Task.isCancelled && self.project?.id == project.id && self.team?.id == team.id else { return }
+            if !(error is CancellationError) { iterations = .failed(error) }
+        }
+    }
+}
+
 struct SprintsSidebar: View {
     @Bindable var model: WorkItemsModel
     @Environment(Session.self) private var session
-    @State private var project: Project?
-    @State private var teams: [Team] = []
-    @State private var team: Team?
-    @State private var iterations: Loadable<[TeamIteration]> = .loading
+    @State private var sidebar = SprintsSidebarModel()
 
     var body: some View {
         List(selection: $model.selectedSprint) {
-            Section { ScopeMenus(projects: session.visibleProjects, project: $project, teams: teams, team: $team).listRowSeparator(.hidden) }
-            switch iterations {
+            Section { ScopeMenus(projects: session.visibleProjects, project: $sidebar.project, teams: sidebar.teams, team: $sidebar.team).listRowSeparator(.hidden) }
+            switch sidebar.iterations {
             case .loading: ProgressView().frame(maxWidth: .infinity)
             case let .failed(error): Text(error.localizedDescription).foregroundStyle(.secondary)
             case let .loaded(list):
@@ -159,38 +193,22 @@ struct SprintsSidebar: View {
             }
         }
         .listStyle(.insetGrouped)
-        .refreshable { await loadIterations() }
-        .task(id: session.projects.count) { if project == nil { project = session.visibleProjects.first } }
-        .task(id: project?.id) { await loadTeams() }
-        .onChange(of: team?.id) { oldId, newId in
+        .refreshable {
+            guard let client = session.client else { return }
+            await sidebar.loadIterations(client: client, workItems: model)
+        }
+        .task(id: session.projects.count) { if sidebar.project == nil { sidebar.project = session.visibleProjects.first } }
+        .task(id: sidebar.project?.id) {
+            guard let client = session.client else { return }
+            await sidebar.loadTeams(client: client, workItems: model)
+        }
+        .onChange(of: sidebar.team?.id) { oldId, newId in
             if oldId != newId { model.clearSprintSelection() }
         }
-        .task(id: team?.id) { await loadIterations() }
-    }
-
-    private func loadTeams() async {
-        guard let client = session.client, let project else { return }
-        team = nil; teams = []; model.clearSprintSelection()
-        let list = ((try? await client.teams(project: project.id)) ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard !Task.isCancelled else { return }
-        teams = list
-        team = list.first { $0.id == project.defaultTeam?.id } ?? list.first
-        if list.isEmpty { iterations = .loaded([]) }
-    }
-
-    private func loadIterations() async {
-        guard let client = session.client, let project, let team else { return }
-        if model.sprintContext?.team.id != team.id {
-            model.clearSprintSelection()
+        .task(id: sidebar.team?.id) {
+            guard let client = session.client else { return }
+            await sidebar.loadIterations(client: client, workItems: model)
         }
-        iterations = .loading
-        do {
-            let list = try await client.teamIterations(project: project.id, team: team.id)
-            guard !Task.isCancelled else { return }
-            iterations = .loaded(list)
-            model.updateSprintContext(project: project, team: team)
-            if ProcessInfo.processInfo.arguments.contains("-openSprint"), model.selectedSprint == nil { model.selectedSprint = list.first { $0.frame == .current } }
-        } catch { if !(error is CancellationError) { iterations = .failed(error) } }
     }
 }
 

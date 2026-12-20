@@ -411,6 +411,97 @@ private extension WorkItemTypeInfo {
         let keyB = SprintDetailKey(teamId: teamB.id, sprintId: sprint.id)
         #expect(keyA != keyB)
     }
+
+    @MainActor
+    @Test func staleLoadIterationsResponseDoesNotOverwriteNewlySelectedTeam() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        final class SprintRaceTransport: Transport, @unchecked Sendable {
+            var teamAStarted = Gate()
+            var teamAGate = Gate()
+            nonisolated(unsafe) var failTeamA = false
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let path = url.path()
+                if path.contains("/tA/") {
+                    await teamAStarted.open()
+                    await teamAGate.wait()
+                    if failTeamA {
+                        return (Data(#"{"message":"Team A error"}"#.utf8), HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+                    }
+                    let json = #"{"value":[{"id":"iter-A","name":"Sprint A","path":"P\\Sprint A","attributes":{"timeFrame":"current"}}]}"#
+                    return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }
+                let json = #"{"value":[{"id":"iter-B","name":"Sprint B","path":"P\\Sprint B","attributes":{"timeFrame":"current"}}]}"#
+                return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let project = try JSONDecoder().decode(Project.self, from: Data(#"{"id":"p1","name":"P"}"#.utf8))
+        let teamA = try JSONDecoder().decode(Team.self, from: Data(#"{"id":"tA","name":"Team A"}"#.utf8))
+        let teamB = try JSONDecoder().decode(Team.self, from: Data(#"{"id":"tB","name":"Team B"}"#.utf8))
+
+        // 1. Stale success response from Team A must not overwrite Team B.
+        do {
+            let transport = SprintRaceTransport()
+            let client = AzureClient(organization: "org", token: "t", transport: transport)
+            let workItems = WorkItemsModel()
+            let sidebar = SprintsSidebarModel()
+            sidebar.project = project
+            sidebar.team = teamA
+
+            let staleRefresh = Task { await sidebar.loadIterations(client: client, workItems: workItems) }
+            await transport.teamAStarted.wait()
+
+            sidebar.team = teamB
+            await sidebar.loadIterations(client: client, workItems: workItems)
+            #expect(sidebar.iterations.value?.map(\.id) == ["iter-B"])
+            #expect(workItems.sprintContext?.team.id == "tB")
+
+            await transport.teamAGate.open()
+            await staleRefresh.value
+            #expect(sidebar.iterations.value?.map(\.id) == ["iter-B"], "stale success must not overwrite newly selected team")
+            #expect(workItems.sprintContext?.team.id == "tB")
+        }
+
+        // 2. Stale failure response from Team A must not overwrite Team B with .failed.
+        do {
+            let transport = SprintRaceTransport()
+            transport.failTeamA = true
+            let client = AzureClient(organization: "org", token: "t", transport: transport)
+            let workItems = WorkItemsModel()
+            let sidebar = SprintsSidebarModel()
+            sidebar.project = project
+            sidebar.team = teamA
+
+            let staleRefresh = Task { await sidebar.loadIterations(client: client, workItems: workItems) }
+            await transport.teamAStarted.wait()
+
+            sidebar.team = teamB
+            await sidebar.loadIterations(client: client, workItems: workItems)
+            #expect(sidebar.iterations.value?.map(\.id) == ["iter-B"])
+
+            await transport.teamAGate.open()
+            await staleRefresh.value
+            #expect(sidebar.iterations.value?.map(\.id) == ["iter-B"], "stale failure must not overwrite newly selected team")
+            #expect(workItems.sprintContext?.team.id == "tB")
+        }
+    }
 }
 
 @MainActor @Suite struct BoardManagementTests {
