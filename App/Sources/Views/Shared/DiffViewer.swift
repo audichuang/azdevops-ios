@@ -71,6 +71,47 @@ struct DiffViewerSummary: Equatable, Sendable {
     }
 }
 
+/// Estimates exact monospaced text widths for two-axis diff scrolling without measuring every line.
+enum DiffLineWidthEstimator {
+    /// Fast visual column count for selecting candidate longest lines (handles tabs and wide/CJK characters).
+    static func visualColumnCount(_ text: String) -> Int {
+        var cols = 0
+        for scalar in text.unicodeScalars {
+            if scalar == "\t" { cols += 4 }
+            else if scalar.value > 0x7F { cols += 2 }
+            else { cols += 1 }
+        }
+        return cols
+    }
+
+    /// Computes the widest rendered code width in points for a monospaced font of `fontSize`.
+    static func maxCodeWidth(lines: [String], fontSize: CGFloat) -> CGFloat {
+        guard !lines.isEmpty else { return 0 }
+        var top: [(Int, String)] = []
+        top.reserveCapacity(13)
+        var threshold = 0
+        for line in lines {
+            let cols = visualColumnCount(line)
+            if cols <= threshold && top.count >= 12 { continue }
+            top.append((cols, line))
+            if top.count > 12 {
+                top.sort { $0.0 > $1.0 }
+                top.removeLast()
+                threshold = top.last?.0 ?? 0
+            }
+        }
+        let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        var widest: CGFloat = 0
+        for (_, line) in top {
+            let expanded = line.replacingOccurrences(of: "\t", with: "    ")
+            let width = ceil((expanded as NSString).size(withAttributes: attrs).width)
+            if width > widest { widest = width }
+        }
+        return widest
+    }
+}
+
 /// Shared multi-mode diff viewer used by PR file reviews and commit diffs.
 /// Supports inline (unified), side-by-side (aligned with word-level highlights), and full-file modes.
 struct DiffViewer<HeaderTrailing: View>: View {
@@ -92,6 +133,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
     @State private var expandAllUnchanged = false
     @State private var expandedGapIds: Set<Int> = []
     @State private var viewportWidth: CGFloat = 0
+    @AppStorage("diff.wordWrap") private var wordWrap = false
+    @State private var inlineMaxCodeWidth: CGFloat = 0
+    @State private var fullMaxCodeWidth: CGFloat = 0
 
     init(
         original: String,
@@ -174,6 +218,20 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     private var summary: DiffViewerSummary { DiffViewerSummary(document: document) }
 
+    private var effectiveViewportWidth: CGFloat { max(viewportWidth, 300) }
+
+    private var inlineContentWidth: CGFloat {
+        if wordWrap { return effectiveViewportWidth }
+        let gutterAndPadding = gutterDigitsWidth * 2 + 18 + 32
+        return max(effectiveViewportWidth, gutterAndPadding + inlineMaxCodeWidth)
+    }
+
+    private var fullContentWidth: CGFloat {
+        if wordWrap { return effectiveViewportWidth }
+        let gutterAndPadding = 8 + gutterDigitsWidth + 10 + 32
+        return max(effectiveViewportWidth, gutterAndPadding + fullMaxCodeWidth)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if showHeaderBar {
@@ -205,8 +263,23 @@ struct DiffViewer<HeaderTrailing: View>: View {
             }.value
             if !Task.isCancelled {
                 document = computed
+                recomputeLineWidths(for: computed)
             }
         }
+        .onChange(of: codeFontSize) { _, _ in
+            if let document { recomputeLineWidths(for: document) }
+        }
+    }
+
+    private func recomputeLineWidths(for doc: DiffDocument) {
+        inlineMaxCodeWidth = DiffLineWidthEstimator.maxCodeWidth(
+            lines: doc.rawLines.map(\.text),
+            fontSize: codeFontSize
+        )
+        fullMaxCodeWidth = DiffLineWidthEstimator.maxCodeWidth(
+            lines: doc.fullFileLines.map(\.text),
+            fontSize: codeFontSize
+        )
     }
 
     // MARK: - Header Toolbar
@@ -221,6 +294,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     modeSegmentedControl
                         .frame(maxWidth: 210)
                 }
+                wordWrapToggleButton
                 expandToggleButton
                 headerTrailing()
             }
@@ -235,10 +309,11 @@ struct DiffViewer<HeaderTrailing: View>: View {
                     headerTrailing()
                         .fixedSize()
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     if showModePickerInHeader {
                         modeSegmentedControl
                     }
+                    wordWrapToggleButton
                     expandToggleButton
                 }
             }
@@ -304,6 +379,30 @@ struct DiffViewer<HeaderTrailing: View>: View {
         }
         .pickerStyle(.segmented)
         .accessibilityLabel("差異檢視模式")
+    }
+
+    private var wordWrapToggleButton: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.18)) {
+                wordWrap.toggle()
+            }
+        } label: {
+            Label("自動換行", systemImage: "return")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(wordWrap ? Color.white : Color.primary)
+        .background(
+            wordWrap ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary),
+            in: .rect(cornerRadius: 8)
+        )
+        .accessibilityValue(wordWrap ? "已開啟" : "已關閉")
+        .help(wordWrap ? "關閉自動換行" : "開啟自動換行")
     }
 
     @ViewBuilder
@@ -403,19 +502,20 @@ struct DiffViewer<HeaderTrailing: View>: View {
         if items.isEmpty && !doc.hasChanges {
             unchangedContentBanner(doc)
         } else {
-            ScrollView([.vertical, .horizontal]) {
+            let contentWidth = inlineContentWidth
+            ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     fileHeaderThreads
                     ForEach(items) { item in
                         switch item {
                         case let .gap(gap):
-                            gapRow(gap) {
+                            gapRow(gap, width: contentWidth) {
                                 withAnimation(.snappy(duration: 0.2)) {
                                     _ = expandedGapIds.insert(gap.id)
                                 }
                             }
                         case let .line(line, segments):
-                            inlineLineRow(line, segments: segments)
+                            inlineLineRow(line, segments: segments, contentWidth: contentWidth)
                             let lineThreads = threadsForInlineLine(line)
                             ForEach(lineThreads) { thread in
                                 inlineThreadCard(thread)
@@ -423,13 +523,14 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         }
                     }
                 }
+                .frame(width: contentWidth, alignment: .leading)
                 .font(.system(size: codeFontSize, design: .monospaced))
             }
         }
     }
 
-    private func inlineLineRow(_ line: DiffLine, segments: [DiffWordSegment]?) -> some View {
-        HStack(spacing: 0) {
+    private func inlineLineRow(_ line: DiffLine, segments: [DiffWordSegment]?, contentWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
             Text(line.oldNumber.map(String.init) ?? "")
                 .frame(width: gutterDigitsWidth, alignment: .trailing)
                 .foregroundStyle(.tertiary)
@@ -441,14 +542,23 @@ struct DiffViewer<HeaderTrailing: View>: View {
             Text(lineMarker(line.kind))
                 .frame(width: 18)
                 .foregroundStyle(lineAccentColor(line.kind))
-            highlightedCodeText(line.text, segments: segments, kind: line.kind)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 0)
+            Group {
+                if wordWrap {
+                    highlightedCodeText(line.text, segments: segments, kind: line.kind)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    highlightedCodeText(line.text, segments: segments, kind: line.kind)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .frame(minHeight: rowHeight)
         .padding(.vertical, 1)
         .padding(.trailing, 16)
-        .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
+        .frame(width: contentWidth, alignment: .leading)
         .background(lineBackground(line.kind))
         .contextMenu {
             if let adapter = threadAdapter {
@@ -566,7 +676,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         ForEach(sections) { section in
                             switch section {
                             case let .gap(gap):
-                                gapRow(gap) {
+                                gapRow(gap, width: effectiveViewportWidth) {
                                     withAnimation(.snappy(duration: 0.2)) {
                                         _ = expandedGapIds.insert(gap.id)
                                     }
@@ -585,36 +695,63 @@ struct DiffViewer<HeaderTrailing: View>: View {
     }
 
     private func splitBlockView(rows: [SplitDiffRow], halfWidth: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
+        Group {
+            if wordWrap {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
-                        splitCell(
-                            line: row.left,
-                            segments: row.leftSegments,
-                            isRightSide: false
-                        )
+                        HStack(alignment: .top, spacing: 0) {
+                            splitCell(
+                                line: row.left,
+                                segments: row.leftSegments,
+                                isRightSide: false
+                            )
+                            .frame(width: halfWidth, alignment: .leading)
+
+                            Divider()
+
+                            splitCell(
+                                line: row.right,
+                                segments: row.rightSegments,
+                                isRightSide: true
+                            )
+                            .frame(width: halfWidth, alignment: .leading)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(minWidth: halfWidth, alignment: .leading)
-            }
-            .frame(width: halfWidth)
-
-            Divider()
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows) { row in
-                        splitCell(
-                            line: row.right,
-                            segments: row.rightSegments,
-                            isRightSide: true
-                        )
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(rows) { row in
+                                splitCell(
+                                    line: row.left,
+                                    segments: row.leftSegments,
+                                    isRightSide: false
+                                )
+                            }
+                        }
+                        .frame(minWidth: halfWidth, alignment: .leading)
                     }
+                    .frame(width: halfWidth)
+
+                    Divider()
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(rows) { row in
+                                splitCell(
+                                    line: row.right,
+                                    segments: row.rightSegments,
+                                    isRightSide: true
+                                )
+                            }
+                        }
+                        .frame(minWidth: halfWidth, alignment: .leading)
+                    }
+                    .frame(width: halfWidth)
                 }
-                .frame(minWidth: halfWidth, alignment: .leading)
             }
-            .frame(width: halfWidth)
         }
     }
 
@@ -625,7 +762,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         isRightSide: Bool
     ) -> some View {
         if let line {
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 Text((isRightSide ? line.newNumber : line.oldNumber).map(String.init) ?? "")
                     .frame(width: gutterDigitsWidth, alignment: .trailing)
                     .foregroundStyle(.tertiary)
@@ -633,12 +770,20 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 Text(lineMarker(line.kind))
                     .frame(width: 16)
                     .foregroundStyle(lineAccentColor(line.kind))
-                highlightedCodeText(line.text, segments: segments, kind: line.kind)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 12)
+                if wordWrap {
+                    highlightedCodeText(line.text, segments: segments, kind: line.kind)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 8)
+                } else {
+                    highlightedCodeText(line.text, segments: segments, kind: line.kind)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 12)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
+            .padding(.vertical, wordWrap ? 1 : 0)
+            .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: wordWrap ? .infinity : rowHeight, alignment: .topLeading)
             .background(lineBackground(line.kind))
             .contextMenu {
                 if let adapter = threadAdapter {
@@ -658,7 +803,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             }
         } else {
             Color(.tertiarySystemFill).opacity(0.45)
-                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: wordWrap ? .infinity : rowHeight)
         }
     }
 
@@ -708,7 +853,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 Divider()
             }
 
-            ScrollView([.vertical, .horizontal]) {
+            let contentWidth = fullContentWidth
+            ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     fileHeaderThreads
                     if let adapter = threadAdapter, !doc.isDeletedFilePreview, !adapter.leftOnlyThreads.isEmpty {
@@ -717,7 +863,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         }
                     }
                     ForEach(doc.fullFileLines) { line in
-                        fullFileLineRow(line, isDeletedPreview: doc.isDeletedFilePreview)
+                        fullFileLineRow(line, isDeletedPreview: doc.isDeletedFilePreview, contentWidth: contentWidth)
                         if let adapter = threadAdapter {
                             let anchored = doc.isDeletedFilePreview
                                 ? adapter.leftThreads(at: line.lineNumber)
@@ -728,18 +874,16 @@ struct DiffViewer<HeaderTrailing: View>: View {
                         }
                     }
                 }
+                .frame(width: contentWidth, alignment: .leading)
                 .font(.system(size: codeFontSize, design: .monospaced))
             }
         }
     }
 
-    private func fullFileLineRow(_ line: FullFileLine, isDeletedPreview: Bool) -> some View {
-        HStack(spacing: 0) {
-            // Gutter change indicator bar
-            Rectangle()
-                .fill(fullFileGutterColor(line.status))
-                .frame(width: 4)
-                .padding(.trailing, 4)
+    private func fullFileLineRow(_ line: FullFileLine, isDeletedPreview: Bool, contentWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Color.clear
+                .frame(width: 8)
 
             Text("\(line.lineNumber)")
                 .frame(width: gutterDigitsWidth, alignment: .trailing)
@@ -747,15 +891,29 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 .monospacedDigit()
                 .padding(.trailing, 10)
 
-            Text(line.text.isEmpty ? " " : line.text)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 0)
+            Group {
+                if wordWrap {
+                    Text(line.text.isEmpty ? " " : line.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(line.text.isEmpty ? " " : line.text)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .frame(minHeight: rowHeight)
         .padding(.vertical, 1)
         .padding(.trailing, 16)
-        .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
+        .frame(width: contentWidth, alignment: .leading)
         .background(fullFileRowBackground(line.status))
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(fullFileGutterColor(line.status))
+                .frame(width: 4)
+        }
         .overlay(alignment: .topLeading) {
             if line.deletedBeforeCount > 0 {
                 HStack(spacing: 4) {
@@ -779,7 +937,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     // MARK: - Shared Row Components
 
-    private func gapRow(_ gap: DiffGap, onExpand: @escaping () -> Void) -> some View {
+    private func gapRow(_ gap: DiffGap, width: CGFloat, onExpand: @escaping () -> Void) -> some View {
         Button(action: onExpand) {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.up.and.down.text.horizontal")
@@ -791,7 +949,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .frame(minWidth: max(viewportWidth, 300), maxWidth: .infinity, alignment: .leading)
+            .frame(width: width, alignment: .leading)
             .background(Color.accentColor.opacity(0.08))
             .overlay(alignment: .top) { Divider() }
             .overlay(alignment: .bottom) { Divider() }
