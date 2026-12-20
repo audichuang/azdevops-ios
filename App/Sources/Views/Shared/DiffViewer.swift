@@ -333,6 +333,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
     var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
+    var onTapFileTitle: (() -> Void)? = nil
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -363,6 +364,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true,
+        onTapFileTitle: (() -> Void)? = nil,
         @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing
     ) {
         self.original = original
@@ -377,6 +379,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         self.anchorRestoreTrigger = anchorRestoreTrigger
         self.showHeaderBar = showHeaderBar
         self.showModePickerInHeader = showModePickerInHeader
+        self.onTapFileTitle = onTapFileTitle
         self.headerTrailing = headerTrailing
     }
 
@@ -559,7 +562,23 @@ struct DiffViewer<HeaderTrailing: View>: View {
         .background(.bar)
     }
 
+    @ViewBuilder
     private var fileSummaryCluster: some View {
+        if let onTapFileTitle {
+            Button(action: onTapFileTitle) {
+                fileSummaryContent(showSwitcherChevron: true)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("切換檔案，目前：\(path.split(separator: "/").last.map(String.init) ?? path)")
+            .help("開啟檔案選單")
+        } else {
+            fileSummaryContent(showSwitcherChevron: false)
+        }
+    }
+
+    private func fileSummaryContent(showSwitcherChevron: Bool) -> some View {
         HStack(spacing: 8) {
             Text(badgeText)
                 .font(.caption2.bold().monospaced())
@@ -568,9 +587,16 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 .background(badgeColor.opacity(0.15), in: .rect(cornerRadius: 5))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(path.split(separator: "/").last.map(String.init) ?? path)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(path.split(separator: "/").last.map(String.init) ?? path)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    if showSwitcherChevron {
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if changeTypes.contains("rename"), let orig = originalPath {
                     Text("\(orig) → \(path)")
                         .font(.caption2.monospaced())
@@ -1593,7 +1619,8 @@ extension DiffViewer where HeaderTrailing == EmptyView {
         isAnchorTrackingEnabled: Bool = true,
         anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
-        showModePickerInHeader: Bool = true
+        showModePickerInHeader: Bool = true,
+        onTapFileTitle: (() -> Void)? = nil
     ) {
         self.init(
             original: original,
@@ -1608,6 +1635,7 @@ extension DiffViewer where HeaderTrailing == EmptyView {
             anchorRestoreTrigger: anchorRestoreTrigger,
             showHeaderBar: showHeaderBar,
             showModePickerInHeader: showModePickerInHeader,
+            onTapFileTitle: onTapFileTitle,
             headerTrailing: { EmptyView() }
         )
     }

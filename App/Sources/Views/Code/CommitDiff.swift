@@ -170,6 +170,7 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
     var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
+    var onTapFileTitle: (() -> Void)? = nil
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
 
     @State private var content: Loadable<CommitDiffLoader.Content> = .loading
@@ -183,6 +184,7 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
         anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true,
+        onTapFileTitle: (() -> Void)? = nil,
         @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing
     ) {
         self.browser = browser
@@ -193,6 +195,7 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
         self.anchorRestoreTrigger = anchorRestoreTrigger
         self.showHeaderBar = showHeaderBar
         self.showModePickerInHeader = showModePickerInHeader
+        self.onTapFileTitle = onTapFileTitle
         self.headerTrailing = headerTrailing
     }
 
@@ -224,6 +227,7 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
                     anchorRestoreTrigger: anchorRestoreTrigger,
                     showHeaderBar: showHeaderBar,
                     showModePickerInHeader: showModePickerInHeader,
+                    onTapFileTitle: onTapFileTitle,
                     headerTrailing: headerTrailing
                 )
             }
@@ -294,7 +298,8 @@ extension CommitDiffPane where HeaderTrailing == EmptyView {
         isAnchorTrackingEnabled: Bool = true,
         anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
-        showModePickerInHeader: Bool = true
+        showModePickerInHeader: Bool = true,
+        onTapFileTitle: (() -> Void)? = nil
     ) {
         self.init(
             browser: browser,
@@ -305,6 +310,7 @@ extension CommitDiffPane where HeaderTrailing == EmptyView {
             anchorRestoreTrigger: anchorRestoreTrigger,
             showHeaderBar: showHeaderBar,
             showModePickerInHeader: showModePickerInHeader,
+            onTapFileTitle: onTapFileTitle,
             headerTrailing: { EmptyView() }
         )
     }

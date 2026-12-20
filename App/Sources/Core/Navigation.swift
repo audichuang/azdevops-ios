@@ -64,6 +64,70 @@ struct PullRequestMutation: Equatable, Sendable {
     let kind: Kind
 }
 
+/// Live PR file tree state published into the single iPad sidebar while reading PR diffs.
+@MainActor @Observable
+final class PRSidebarFilesState {
+    let ownerSelection: SidebarItem?
+    let prId: Int
+    let prTitle: String
+    let model: PullRequestDetailModel
+    var selectedFilePath: String?
+
+    init(
+        ownerSelection: SidebarItem?,
+        prId: Int,
+        prTitle: String,
+        model: PullRequestDetailModel,
+        selectedFilePath: String?
+    ) {
+        self.ownerSelection = ownerSelection
+        self.prId = prId
+        self.prTitle = prTitle
+        self.model = model
+        self.selectedFilePath = selectedFilePath
+    }
+}
+
+/// Live commit file list state published into the single iPad sidebar while reading a commit diff.
+@MainActor @Observable
+final class CommitSidebarFilesState {
+    let ownerSelection: SidebarItem?
+    let commitId: String
+    let commitSubject: String
+    let fullComment: String?
+    var changes: [ChangeEntry]
+    var selectedChange: ChangeEntry?
+
+    init(
+        ownerSelection: SidebarItem?,
+        commitId: String,
+        commitSubject: String,
+        fullComment: String?,
+        changes: [ChangeEntry],
+        selectedChange: ChangeEntry?
+    ) {
+        self.ownerSelection = ownerSelection
+        self.commitId = commitId
+        self.commitSubject = commitSubject
+        self.fullComment = fullComment
+        self.changes = changes
+        self.selectedChange = selectedChange
+    }
+}
+
+/// Active diff file tree hosted inside the single fixed iPad sidebar (never a 3rd column).
+enum SidebarFileTreeActive {
+    case pullRequest(PRSidebarFilesState)
+    case commit(CommitSidebarFilesState)
+
+    var ownerSelection: SidebarItem? {
+        switch self {
+        case let .pullRequest(state): state.ownerSelection
+        case let .commit(state): state.ownerSelection
+        }
+    }
+}
+
 /// Selection shared by the iPad sidebar and the iPhone tab bar, so a size-class change keeps the place.
 /// Launch hooks (-tab, -openPR, -openRepo, -openWorkItem, -openProject, -openCard, -openQuery, -openSprint) map to a selection here.
 @MainActor @Observable
@@ -85,9 +149,23 @@ final class AppRouter {
     /// Depth counter of active compact diff readers so the bottom project accessory hides cleanly while reading code.
     private var diffReaderDepth = 0
     var isReadingDiff: Bool { diffReaderDepth > 0 }
+    /// File tree currently expanded in-place inside the iPad sidebar under the active PR or commit node.
+    var sidebarFileTree: SidebarFileTreeActive?
 
     func enterDiffReader() { diffReaderDepth += 1 }
     func exitDiffReader() { diffReaderDepth = max(0, diffReaderDepth - 1) }
+
+    func clearSidebarFileTreeIfPR(_ prId: Int) {
+        if case let .pullRequest(state) = sidebarFileTree, state.prId == prId {
+            sidebarFileTree = nil
+        }
+    }
+
+    func clearSidebarFileTreeIfCommit(_ commitId: String) {
+        if case let .commit(state) = sidebarFileTree, state.commitId == commitId {
+            sidebarFileTree = nil
+        }
+    }
 
     func publishPRMutation(_ kind: PullRequestMutation.Kind) {
         prMutationSequence += 1

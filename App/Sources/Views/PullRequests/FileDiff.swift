@@ -1,7 +1,7 @@
 import SwiftUI
 import AzDevOpsKit
 
-// MARK: - iPad Split-Pane PR Files Workspace
+// MARK: - iPad Single-Sidebar PR Files Workspace (Diff-Only Content Column)
 
 struct PRFilesWorkspaceView: View {
     let model: PullRequestDetailModel
@@ -11,8 +11,9 @@ struct PRFilesWorkspaceView: View {
     @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
-    @State private var collapsedFolders: Set<String> = []
-    @State private var showFileTree = true
+    @Environment(AppRouter.self) private var router
+    @State private var sidebarState: PRSidebarFilesState?
+    @State private var showFileMenu = false
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
     @State private var fullScreenExitCount = 0
@@ -22,96 +23,76 @@ struct PRFilesWorkspaceView: View {
     private var selectedChange: ChangeEntry? { navigator.selectedChange ?? orderedFiles.first }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if showFileTree {
-                fileTreeSidebar
-                    .frame(width: 248)
-                    .background(Color(.secondarySystemBackground).opacity(0.55))
-
-                Divider()
-            }
-
-            rightDiffPane
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background {
-            if composer == nil && !isFullScreen {
-                keyboardShortcutHooks
-            }
-        }
-        .onAppear { ensureSelection() }
-        .onChange(of: orderedFiles.map(\.displayPath)) { _, _ in ensureSelection() }
-        .sheet(item: $composer) { target in
-            CommentComposer(target: target, pr: model.pr) {
-                if let c = session.client { await model.load(c) }
-            }
-        }
-        .sheet(isPresented: $showSubmitReview) {
-            SubmitReviewSheet(model: model)
-        }
-        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
-            fullScreenExitCount += 1
-        }) {
-            PRFullScreenDiffCover(
-                model: model,
-                selectedFilePath: $selectedFilePath,
-                diffMode: $diffMode,
-                isPresented: $isFullScreen,
-                scrollAnchors: $scrollAnchors
-            )
-        }
-    }
-
-    private var fileTreeSidebar: some View {
-        VStack(spacing: 0) {
-            PRFilesTreeHeader(model: model)
-            Divider()
-            if model.loadingChanges {
-                ProgressView("載入變更中…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if orderedFiles.isEmpty {
-                ContentUnavailableView("沒有檔案變更", systemImage: "doc")
-            } else {
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        let rows = PRFileTreeBuilder.visibleRows(
-                            from: model.fileTreeNodes,
-                            collapsedFolders: collapsedFolders,
-                            viewedPaths: model.viewedPaths
-                        )
-                        ForEach(rows) { row in
-                            switch row {
-                            case let .folder(id, name, depth, fileCount, viewedCount, isCollapsed):
-                                PRFolderRow(
-                                    name: name,
-                                    depth: depth,
-                                    fileCount: fileCount,
-                                    viewedCount: viewedCount,
-                                    isCollapsed: isCollapsed
-                                ) {
-                                    withAnimation(.snappy(duration: 0.18)) {
-                                        if isCollapsed { collapsedFolders.remove(id) }
-                                        else { collapsedFolders.insert(id) }
-                                    }
-                                }
-                            case let .file(change, depth):
-                                ChangeFileRow(
-                                    change: change,
-                                    showFullPath: false,
-                                    depth: depth,
-                                    isSelected: selectedChange?.displayPath == change.displayPath,
-                                    isViewed: model.isViewed(change.displayPath),
-                                    commentCount: model.commentCount(for: change),
-                                    onToggleViewed: { model.toggleViewed(change.displayPath) },
-                                    onSelect: { selectedFilePath = change.displayPath }
-                                )
-                            }
-                        }
-                    }
-                    .padding(8)
+        rightDiffPane
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if composer == nil && !isFullScreen {
+                    keyboardShortcutHooks
                 }
             }
-        }
+            .onAppear {
+                ensureSelection()
+                publishSidebarTree()
+            }
+            .onDisappear {
+                router.clearSidebarFileTreeIfPR(model.pr.id)
+            }
+            .onChange(of: orderedFiles.map(\.displayPath)) { _, _ in
+                ensureSelection()
+                sidebarState?.selectedFilePath = selectedFilePath
+            }
+            .onChange(of: selectedFilePath) { _, newValue in
+                if sidebarState?.selectedFilePath != newValue {
+                    sidebarState?.selectedFilePath = newValue
+                }
+            }
+            .onChange(of: sidebarState?.selectedFilePath) { _, newValue in
+                if let newValue, newValue != selectedFilePath {
+                    selectedFilePath = newValue
+                }
+            }
+            .sheet(item: $composer) { target in
+                CommentComposer(target: target, pr: model.pr) {
+                    if let c = session.client { await model.load(c) }
+                }
+            }
+            .sheet(isPresented: $showSubmitReview) {
+                SubmitReviewSheet(model: model)
+            }
+            .popover(isPresented: $showFileMenu) {
+                PRFilesMenuPopover(
+                    model: model,
+                    selectedFilePath: selectedChange?.displayPath,
+                    onSelect: { path in
+                        selectedFilePath = path
+                        showFileMenu = false
+                    },
+                    onDismiss: { showFileMenu = false }
+                )
+            }
+            .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+                fullScreenExitCount += 1
+            }) {
+                PRFullScreenDiffCover(
+                    model: model,
+                    selectedFilePath: $selectedFilePath,
+                    diffMode: $diffMode,
+                    isPresented: $isFullScreen,
+                    scrollAnchors: $scrollAnchors
+                )
+            }
+    }
+
+    private func publishSidebarTree() {
+        let state = PRSidebarFilesState(
+            ownerSelection: router.selection,
+            prId: model.pr.id,
+            prTitle: model.pr.title,
+            model: model,
+            selectedFilePath: selectedFilePath ?? orderedFiles.first?.displayPath
+        )
+        sidebarState = state
+        router.sidebarFileTree = .pullRequest(state)
     }
 
     @ViewBuilder
@@ -126,22 +107,10 @@ struct PRFilesWorkspaceView: View {
                 isAnchorTrackingEnabled: !isFullScreen,
                 anchorRestoreTrigger: fullScreenExitCount,
                 showHeaderBar: true,
-                showModePickerInHeader: true
+                showModePickerInHeader: true,
+                onTapFileTitle: orderedFiles.isEmpty ? nil : { showFileMenu = true }
             ) {
                 HStack(spacing: 4) {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) { showFileTree.toggle() }
-                    } label: {
-                        Image(systemName: "sidebar.left")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
-                    .accessibilityLabel(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
-                    .help(showFileTree ? "隱藏檔案樹" : "顯示檔案樹")
-
                     viewedButton(for: change)
                     prevNextControls
                     if model.pr.status == "active" {
@@ -291,6 +260,7 @@ struct PRFullScreenDiffCover: View {
     @Environment(Session.self) private var session
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
+    @State private var showFileMenu = false
 
     private var orderedFiles: [ChangeEntry] { model.orderedFiles }
     private var navigator: PRFileNavigator { PRFileNavigator(orderedFiles: orderedFiles, selectedPath: selectedFilePath) }
@@ -310,7 +280,8 @@ struct PRFullScreenDiffCover: View {
                             set: { scrollAnchors[change.displayPath] = $0 }
                         ),
                         showHeaderBar: true,
-                        showModePickerInHeader: false
+                        showModePickerInHeader: false,
+                        onTapFileTitle: orderedFiles.isEmpty ? nil : { showFileMenu = true }
                     ) {
                         EmptyView()
                     }
@@ -404,6 +375,90 @@ struct PRFullScreenDiffCover: View {
         .sheet(isPresented: $showSubmitReview) {
             SubmitReviewSheet(model: model)
         }
+        .popover(isPresented: $showFileMenu) {
+            PRFilesMenuPopover(
+                model: model,
+                selectedFilePath: selectedChange?.displayPath,
+                onSelect: { path in
+                    selectedFilePath = path
+                    showFileMenu = false
+                },
+                onDismiss: { showFileMenu = false }
+            )
+        }
+    }
+}
+
+// MARK: - Temporary File Menu Popover (Narrow Windows / Full-Screen / Compact)
+
+struct PRFilesMenuPopover: View {
+    let model: PullRequestDetailModel
+    let selectedFilePath: String?
+    let onSelect: (String) -> Void
+    let onDismiss: () -> Void
+    @State private var collapsedFolders: Set<String> = []
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                PRFilesTreeHeader(model: model)
+                Divider()
+                if model.loadingChanges {
+                    ProgressView("載入變更中…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if model.orderedFiles.isEmpty {
+                    ContentUnavailableView("沒有檔案變更", systemImage: "doc")
+                } else {
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            let rows = PRFileTreeBuilder.visibleRows(
+                                from: model.fileTreeNodes,
+                                collapsedFolders: collapsedFolders,
+                                viewedPaths: model.viewedPaths
+                            )
+                            ForEach(rows) { row in
+                                switch row {
+                                case let .folder(id, name, depth, fileCount, viewedCount, isCollapsed):
+                                    PRFolderRow(
+                                        name: name,
+                                        depth: depth,
+                                        fileCount: fileCount,
+                                        viewedCount: viewedCount,
+                                        isCollapsed: isCollapsed
+                                    ) {
+                                        withAnimation(.snappy(duration: 0.18)) {
+                                            if isCollapsed { collapsedFolders.remove(id) }
+                                            else { collapsedFolders.insert(id) }
+                                        }
+                                    }
+                                case let .file(change, depth):
+                                    ChangeFileRow(
+                                        change: change,
+                                        showFullPath: false,
+                                        depth: depth,
+                                        isSelected: selectedFilePath == change.displayPath,
+                                        isViewed: model.isViewed(change.displayPath),
+                                        commentCount: model.commentCount(for: change),
+                                        onToggleViewed: { model.toggleViewed(change.displayPath) },
+                                        onSelect: { onSelect(change.displayPath) }
+                                    )
+                                }
+                            }
+                        }
+                        .padding(8)
+                    }
+                }
+            }
+            .navigationTitle("切換檔案（\(model.orderedFiles.count)）")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { onDismiss() }
+                }
+            }
+        }
+        .frame(minWidth: 320, idealWidth: 360, minHeight: 380, idealHeight: 520)
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -480,6 +535,7 @@ struct PRFileDiffScreen: View {
     @State private var currentPath: String
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
+    @State private var showFileMenu = false
     @State private var isFullScreen = false
     @State private var fullScreenExitCount = 0
 
@@ -515,7 +571,8 @@ struct PRFileDiffScreen: View {
                     isAnchorTrackingEnabled: !isFullScreen,
                     anchorRestoreTrigger: fullScreenExitCount,
                     showHeaderBar: true,
-                    showModePickerInHeader: true
+                    showModePickerInHeader: true,
+                    onTapFileTitle: orderedFiles.isEmpty ? nil : { showFileMenu = true }
                 ) {
                     EmptyView()
                 }
@@ -552,6 +609,17 @@ struct PRFileDiffScreen: View {
         .sheet(isPresented: $showSubmitReview) {
             SubmitReviewSheet(model: model)
         }
+        .sheet(isPresented: $showFileMenu) {
+            PRFilesMenuPopover(
+                model: model,
+                selectedFilePath: currentChange?.displayPath,
+                onSelect: { path in
+                    currentPath = path
+                    showFileMenu = false
+                },
+                onDismiss: { showFileMenu = false }
+            )
+        }
         .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
             fullScreenExitCount += 1
         }) {
@@ -584,11 +652,19 @@ struct PRFileDiffScreen: View {
             .accessibilityLabel("上一個檔案")
 
             if let pos = navigator.positionLabel {
-                Text(pos)
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                    .accessibilityLabel(navigator.positionAccessibilityLabel ?? pos)
+                Button {
+                    showFileMenu = true
+                } label: {
+                    Text(pos)
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(navigator.positionAccessibilityLabel ?? pos)，點擊開啟檔案選單")
             }
 
             Button {
@@ -659,6 +735,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
     var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
+    var onTapFileTitle: (() -> Void)? = nil
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
 
     @Environment(Session.self) private var session
@@ -695,6 +772,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
                         anchorRestoreTrigger: anchorRestoreTrigger,
                         showHeaderBar: showHeaderBar,
                         showModePickerInHeader: showModePickerInHeader,
+                        onTapFileTitle: onTapFileTitle,
                         headerTrailing: headerTrailing
                     )
                 }
@@ -816,7 +894,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
 
 // MARK: - File Tree Header & Rows
 
-private struct PRFilesTreeHeader: View {
+struct PRFilesTreeHeader: View {
     let model: PullRequestDetailModel
     var compactCardStyle: Bool = false
     @Environment(Session.self) private var session
@@ -878,7 +956,7 @@ private struct PRFilesTreeHeader: View {
     }
 }
 
-private struct PRFolderRow: View {
+struct PRFolderRow: View {
     let name: String
     let depth: Int
     let fileCount: Int

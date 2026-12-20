@@ -22,6 +22,9 @@ struct SidebarShell: View {
         .task(id: session.projects.count) { resolveLaunchProject() }
         .onChange(of: router.selection) { _, new in
             if case let .project(id) = new, !id.isEmpty { session.selectedProjectIds = [id] }
+            if router.sidebarFileTree?.ownerSelection != new {
+                router.sidebarFileTree = nil
+            }
         }
     }
 
@@ -81,10 +84,12 @@ private struct SidebarView: View {
         @Bindable var router = router
         List(selection: $router.selection) {
             Label("收件匣", systemImage: "tray.full").tag(SidebarItem.inbox)
+            inlineFileTree(for: .inbox)
 
             DisclosureGroup(isExpanded: expanded("pr")) {
                 ForEach(PullRequestsScreen.Scope.allCases) { scope in
                     Label(scope.rawValue, systemImage: "line.3.horizontal.decrease.circle").tag(SidebarItem.pr(scope))
+                    inlineFileTree(for: .pr(scope))
                 }
             } label: { Label("Pull Requests", systemImage: "arrow.triangle.pull") }
 
@@ -100,6 +105,7 @@ private struct SidebarView: View {
                     DisclosureGroup(isExpanded: expanded("repo-" + repo.id)) {
                         ForEach(RepoSection.allCases) { section in
                             Label(section.rawValue, systemImage: section.symbol).tag(SidebarItem.repo(repo.id, section))
+                            inlineFileTree(for: .repo(repo.id, section))
                         }
                     } label: { Label(repo.name, systemImage: "books.vertical") }
                 }
@@ -108,10 +114,12 @@ private struct SidebarView: View {
             DisclosureGroup(isExpanded: expanded("projects")) {
                 ForEach(session.projects) { project in
                     Label(project.name, systemImage: "folder").tag(SidebarItem.project(project.id))
+                    inlineFileTree(for: .project(project.id))
                 }
             } label: { Label("專案", systemImage: "square.stack.3d.up") }
 
             Label("搜尋", systemImage: "magnifyingglass").tag(SidebarItem.search)
+            inlineFileTree(for: .search)
         }
         .listStyle(.sidebar)
         .navigationTitle("Bluedeck")
@@ -131,6 +139,136 @@ private struct SidebarView: View {
             }
             .buttonStyle(.plain)
             .background(.bar)
+        }
+    }
+
+    @ViewBuilder
+    private func inlineFileTree(for item: SidebarItem) -> some View {
+        if let active = router.sidebarFileTree, active.ownerSelection == item {
+            SidebarInlineFileTree(active: active)
+        }
+    }
+}
+
+/// Renders the active PR or commit file tree directly inside the single fixed iPad sidebar under the current node.
+private struct SidebarInlineFileTree: View {
+    let active: SidebarFileTreeActive
+    @State private var collapsedFolders: Set<String> = []
+
+    var body: some View {
+        switch active {
+        case let .pullRequest(state):
+            prTree(state)
+        case let .commit(state):
+            commitTree(state)
+        }
+    }
+
+    @ViewBuilder
+    private func prTree(_ state: PRSidebarFilesState) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("!\(state.prId) · 變更檔案")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+
+            PRFilesTreeHeader(model: state.model)
+        }
+        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 8))
+        .listRowSeparator(.hidden)
+
+        if state.model.loadingChanges {
+            ProgressView("載入變更中…")
+                .font(.caption)
+                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 8))
+                .listRowSeparator(.hidden)
+        } else if state.model.orderedFiles.isEmpty {
+            Text("沒有檔案變更")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 8))
+                .listRowSeparator(.hidden)
+        } else {
+            let rows = PRFileTreeBuilder.visibleRows(
+                from: state.model.fileTreeNodes,
+                collapsedFolders: collapsedFolders,
+                viewedPaths: state.model.viewedPaths
+            )
+            ForEach(rows) { row in
+                Group {
+                    switch row {
+                    case let .folder(id, name, depth, fileCount, viewedCount, isCollapsed):
+                        PRFolderRow(
+                            name: name,
+                            depth: depth,
+                            fileCount: fileCount,
+                            viewedCount: viewedCount,
+                            isCollapsed: isCollapsed
+                        ) {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                if isCollapsed { collapsedFolders.remove(id) }
+                                else { collapsedFolders.insert(id) }
+                            }
+                        }
+                    case let .file(change, depth):
+                        ChangeFileRow(
+                            change: change,
+                            showFullPath: false,
+                            depth: depth,
+                            isSelected: state.selectedFilePath == change.displayPath,
+                            isViewed: state.model.isViewed(change.displayPath),
+                            commentCount: state.model.commentCount(for: change),
+                            onToggleViewed: { state.model.toggleViewed(change.displayPath) },
+                            onSelect: { state.selectedFilePath = change.displayPath }
+                        )
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
+                .listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func commitTree(_ state: CommitSidebarFilesState) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("提交 \(state.commitId.prefix(8)) · 檔案（\(state.changes.count)）")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 8))
+        .listRowSeparator(.hidden)
+
+        if state.changes.isEmpty {
+            Text("沒有檔案變更")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 8))
+                .listRowSeparator(.hidden)
+        } else {
+            ForEach(state.changes, id: \.self) { change in
+                ChangeFileRow(
+                    change: change,
+                    showFullPath: true,
+                    isSelected: state.selectedChange == change,
+                    onSelect: { state.selectedChange = change }
+                )
+                .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
+                .listRowSeparator(.hidden)
+            }
         }
     }
 }

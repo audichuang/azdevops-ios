@@ -57,12 +57,14 @@ struct CommitList: View {
 struct CommitDetail: View {
     let browser: CodeBrowser
     let id: String
+    @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var state: Loadable<(GitCommit, [ChangeEntry])> = .loading
     @State private var source: BranchSource?
     @State private var selectedChange: ChangeEntry?
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
-    @State private var showFileList = true
+    @State private var sidebarState: CommitSidebarFilesState?
+    @State private var showFileMenu = false
     @State private var isFullScreen = false
     @State private var scrollAnchors: [String: DiffScrollAnchor] = [:]
     @State private var fullScreenExitCount = 0
@@ -88,6 +90,17 @@ struct CommitDetail: View {
         .navigationTitle("提交 \(id.prefix(8))")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: id) { await load() }
+        .onDisappear { router.clearSidebarFileTreeIfCommit(id) }
+        .onChange(of: selectedChange) { _, newValue in
+            if sidebarState?.selectedChange != newValue {
+                sidebarState?.selectedChange = newValue
+            }
+        }
+        .onChange(of: sidebarState?.selectedChange) { _, newValue in
+            if let newValue, newValue != selectedChange {
+                selectedChange = newValue
+            }
+        }
         .sheet(item: $source) { CreateBranch(browser: browser, source: $0) }
     }
 
@@ -135,7 +148,7 @@ struct CommitDetail: View {
         }
     }
 
-    // MARK: - iPad Regular Side-by-Side Workspace
+    // MARK: - iPad Regular Single-Sidebar Workspace (Diff-Only Content Column)
 
     private func regularWorkspace(commit: GitCommit, changes: [ChangeEntry]) -> some View {
         let activeChange = selectedChange.flatMap { sel in changes.first { $0 == sel } } ?? changes.first
@@ -144,64 +157,56 @@ struct CommitDetail: View {
         return VStack(spacing: 0) {
             compactCommitHeader(commit: commit)
             Divider()
-            HStack(spacing: 0) {
-                if showFileList {
-                    commitFileSidebar(commit: commit, changes: changes, activeChange: activeChange)
-                        .frame(width: 248)
-                        .background(Color(.secondarySystemBackground).opacity(0.55))
-                    Divider()
-                }
+            Group {
+                if let activeChange {
+                    CommitDiffPane(
+                        browser: browser,
+                        change: activeChange,
+                        diffMode: $diffMode,
+                        scrollAnchor: Binding(
+                            get: { scrollAnchors[activeChange.displayPath] },
+                            set: { scrollAnchors[activeChange.displayPath] = $0 }
+                        ),
+                        isAnchorTrackingEnabled: !isFullScreen,
+                        anchorRestoreTrigger: fullScreenExitCount,
+                        onTapFileTitle: changes.isEmpty ? nil : { showFileMenu = true }
+                    ) {
+                        HStack(spacing: 4) {
+                            prevNextControls(changes: changes, activeIndex: activeIndex)
 
-                Group {
-                    if let activeChange {
-                        CommitDiffPane(
-                            browser: browser,
-                            change: activeChange,
-                            diffMode: $diffMode,
-                            scrollAnchor: Binding(
-                                get: { scrollAnchors[activeChange.displayPath] },
-                                set: { scrollAnchors[activeChange.displayPath] = $0 }
-                            ),
-                            isAnchorTrackingEnabled: !isFullScreen,
-                            anchorRestoreTrigger: fullScreenExitCount
-                        ) {
-                            HStack(spacing: 4) {
-                                Button {
-                                    withAnimation(.snappy(duration: 0.2)) { showFileList.toggle() }
-                                } label: {
-                                    Image(systemName: "sidebar.left")
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
-                                .accessibilityLabel(showFileList ? "隱藏檔案清單" : "顯示檔案清單")
-                                .help(showFileList ? "隱藏檔案清單" : "顯示檔案清單")
-
-                                prevNextControls(changes: changes, activeIndex: activeIndex)
-
-                                Button {
-                                    isFullScreen = true
-                                } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.subheadline.weight(.semibold))
-                                        .frame(width: 44, height: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
-                                .accessibilityLabel("全螢幕檢視")
-                                .help("全螢幕檢視差異")
+                            Button {
+                                isFullScreen = true
+                            } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+                            .accessibilityLabel("全螢幕檢視")
+                            .help("全螢幕檢視差異")
                         }
-                        .id("\(id)::\(activeChange.displayPath)::\(activeChange.changeType)")
-                    } else {
-                        ContentUnavailableView("沒有檔案變更", systemImage: "doc")
                     }
+                    .id("\(id)::\(activeChange.displayPath)::\(activeChange.changeType)")
+                } else {
+                    ContentUnavailableView("沒有檔案變更", systemImage: "doc")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { publishSidebarFiles(commit: commit, changes: changes, active: activeChange) }
+        .popover(isPresented: $showFileMenu) {
+            CommitFilesMenuPopover(
+                commit: commit,
+                changes: changes,
+                selectedChange: activeChange,
+                onSelect: { change in
+                    selectedChange = change
+                    showFileMenu = false
+                },
+                onDismiss: { showFileMenu = false }
+            )
         }
         .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
             fullScreenExitCount += 1
@@ -209,6 +214,7 @@ struct CommitDetail: View {
             CommitFullScreenDiffCover(
                 browser: browser,
                 commitId: id,
+                commit: commit,
                 changes: changes,
                 selectedChange: $selectedChange,
                 diffMode: $diffMode,
@@ -216,6 +222,19 @@ struct CommitDetail: View {
                 scrollAnchors: $scrollAnchors
             )
         }
+    }
+
+    private func publishSidebarFiles(commit: GitCommit, changes: [ChangeEntry], active: ChangeEntry?) {
+        let state = CommitSidebarFilesState(
+            ownerSelection: router.selection,
+            commitId: id,
+            commitSubject: commit.subject,
+            fullComment: commit.comment,
+            changes: changes,
+            selectedChange: active
+        )
+        sidebarState = state
+        router.sidebarFileTree = .commit(state)
     }
 
     private func compactCommitHeader(commit: GitCommit) -> some View {
@@ -276,46 +295,6 @@ struct CommitDetail: View {
         .background(.bar)
     }
 
-    private func commitFileSidebar(commit: GitCommit, changes: [ChangeEntry], activeChange: ChangeEntry?) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label("變更的檔案（\(changes.count)）", systemImage: "doc.on.doc")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-            }
-            .padding(10)
-            Divider()
-
-            if changes.isEmpty {
-                ContentUnavailableView("沒有檔案變更", systemImage: "doc")
-            } else {
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        if let fullComment = commit.comment, fullComment.contains("\n") {
-                            Text(fullComment)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                            Divider().padding(.bottom, 4)
-                        }
-                        ForEach(changes, id: \.self) { change in
-                            ChangeFileRow(
-                                change: change,
-                                showFullPath: true,
-                                isSelected: activeChange == change,
-                                onSelect: { selectedChange = change }
-                            )
-                        }
-                    }
-                    .padding(8)
-                }
-            }
-        }
-    }
-
     private func prevNextControls(changes: [ChangeEntry], activeIndex: Int?) -> some View {
         let canPrev = (activeIndex ?? 0) > 0
         let canNext = activeIndex.map { $0 + 1 < changes.count } ?? false
@@ -371,6 +350,9 @@ struct CommitDetail: View {
                 if selectedChange == nil || !result.1.contains(where: { $0 == selectedChange }) {
                     selectedChange = result.1.first
                 }
+                if isRegular {
+                    publishSidebarFiles(commit: result.0, changes: result.1, active: selectedChange)
+                }
             }
         } catch {
             if !Task.isCancelled { state = .failed(error) }
@@ -378,14 +360,60 @@ struct CommitDetail: View {
     }
 }
 
+private struct CommitFilesMenuPopover: View {
+    let commit: GitCommit
+    let changes: [ChangeEntry]
+    let selectedChange: ChangeEntry?
+    let onSelect: (ChangeEntry) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if let fullComment = commit.comment, fullComment.contains("\n") {
+                        Text(fullComment)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                        Divider().padding(.bottom, 4)
+                    }
+                    ForEach(changes, id: \.self) { change in
+                        ChangeFileRow(
+                            change: change,
+                            showFullPath: true,
+                            isSelected: selectedChange == change,
+                            onSelect: { onSelect(change) }
+                        )
+                    }
+                }
+                .padding(8)
+            }
+            .navigationTitle("變更的檔案（\(changes.count)）")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { onDismiss() }
+                }
+            }
+        }
+        .frame(minWidth: 320, idealWidth: 360, minHeight: 340, idealHeight: 480)
+        .presentationDetents([.medium, .large])
+    }
+}
+
 private struct CommitFullScreenDiffCover: View {
     let browser: CodeBrowser
     let commitId: String
+    let commit: GitCommit
     let changes: [ChangeEntry]
     @Binding var selectedChange: ChangeEntry?
     @Binding var diffMode: DiffDisplayMode
     @Binding var isPresented: Bool
     @Binding var scrollAnchors: [String: DiffScrollAnchor]
+    @State private var showFileMenu = false
 
     private var activeChange: ChangeEntry? {
         selectedChange.flatMap { sel in changes.first { $0 == sel } } ?? changes.first
@@ -408,12 +436,25 @@ private struct CommitFullScreenDiffCover: View {
                             set: { scrollAnchors[activeChange.displayPath] = $0 }
                         ),
                         showHeaderBar: true,
-                        showModePickerInHeader: false
+                        showModePickerInHeader: false,
+                        onTapFileTitle: changes.isEmpty ? nil : { showFileMenu = true }
                     )
                     .id("\(commitId)::\(activeChange.displayPath)::\(activeChange.changeType)")
                 } else {
                     ContentUnavailableView("沒有檔案變更", systemImage: "doc")
                 }
+            }
+            .popover(isPresented: $showFileMenu) {
+                CommitFilesMenuPopover(
+                    commit: commit,
+                    changes: changes,
+                    selectedChange: activeChange,
+                    onSelect: { change in
+                        selectedChange = change
+                        showFileMenu = false
+                    },
+                    onDismiss: { showFileMenu = false }
+                )
             }
             .navigationTitle(activeChange?.fileName ?? "檔案差異")
             .navigationBarTitleDisplayMode(.inline)
