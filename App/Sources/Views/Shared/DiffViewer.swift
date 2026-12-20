@@ -25,7 +25,7 @@ enum DiffDisplayMode: String, CaseIterable, Identifiable, Sendable {
 struct DiffThreadAdapter {
     let threads: [PRThread]
     let onReply: (PRThread) -> Void
-    let onCommentOnLine: (_ line: Int, _ rightSide: Bool) -> Void
+    let onCommentOnLine: (_ line: Int, _ rightSide: Bool, _ lineText: String) -> Void
     let onSetStatus: (PRThread, ThreadStatus) async -> Void
 
     func rightThreads(at line: Int) -> [PRThread] {
@@ -379,15 +379,17 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     private var effectiveViewportWidth: CGFloat { max(viewportWidth, 300) }
 
+    private var commentPlusWidth: CGFloat { threadAdapter != nil ? 22 : 0 }
+
     private var inlineContentWidth: CGFloat {
         if wordWrap { return effectiveViewportWidth }
-        let gutterAndPadding = gutterDigitsWidth * 2 + 18 + 32
+        let gutterAndPadding = commentPlusWidth + gutterDigitsWidth * 2 + 18 + 32
         return max(effectiveViewportWidth, gutterAndPadding + inlineMaxCodeWidth)
     }
 
     private var fullContentWidth: CGFloat {
         if wordWrap { return effectiveViewportWidth }
-        let gutterAndPadding = 8 + gutterDigitsWidth + 10 + 32
+        let gutterAndPadding = 8 + commentPlusWidth + gutterDigitsWidth + 10 + 32
         return max(effectiveViewportWidth, gutterAndPadding + fullMaxCodeWidth)
     }
 
@@ -768,16 +770,52 @@ struct DiffViewer<HeaderTrailing: View>: View {
         }
     }
 
+    private func commentPlusBadge() -> some View {
+        Image(systemName: "plus")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: 16, height: 16)
+            .background(Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 4))
+            .frame(width: commentPlusWidth, alignment: .center)
+    }
+
     private func inlineLineRow(_ line: DiffLine, segments: [DiffWordSegment]?, contentWidth: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(line.oldNumber.map(String.init) ?? "")
-                .frame(width: gutterDigitsWidth, alignment: .trailing)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-            Text(line.newNumber.map(String.init) ?? "")
-                .frame(width: gutterDigitsWidth, alignment: .trailing)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
+        let targetLineNum = line.newNumber ?? line.oldNumber ?? 1
+        let isRightSide = line.newNumber != nil
+
+        return HStack(alignment: .top, spacing: 0) {
+            if let adapter = threadAdapter {
+                Button {
+                    adapter.onCommentOnLine(targetLineNum, isRightSide, line.text)
+                } label: {
+                    HStack(spacing: 0) {
+                        commentPlusBadge()
+                        Text(line.oldNumber.map(String.init) ?? "")
+                            .frame(width: gutterDigitsWidth, alignment: .trailing)
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                        Text(line.newNumber.map(String.init) ?? "")
+                            .frame(width: gutterDigitsWidth, alignment: .trailing)
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                    }
+                    .frame(minHeight: rowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .help("在\(isRightSide ? "新版" : "舊版")第 \(targetLineNum) 行留言")
+                .accessibilityLabel("在\(isRightSide ? "新版" : "舊版")第 \(targetLineNum) 行留言")
+            } else {
+                Text(line.oldNumber.map(String.init) ?? "")
+                    .frame(width: gutterDigitsWidth, alignment: .trailing)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                Text(line.newNumber.map(String.init) ?? "")
+                    .frame(width: gutterDigitsWidth, alignment: .trailing)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
             Text(lineMarker(line.kind))
                 .frame(width: 18)
                 .foregroundStyle(lineAccentColor(line.kind))
@@ -802,7 +840,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
         .contextMenu {
             if let adapter = threadAdapter {
                 Button("在這行留言", systemImage: "plus.bubble") {
-                    adapter.onCommentOnLine(line.newNumber ?? line.oldNumber ?? 1, line.newNumber != nil)
+                    adapter.onCommentOnLine(targetLineNum, isRightSide, line.text)
                 }
             }
             Button("複製這行", systemImage: "doc.on.doc") {
@@ -1065,11 +1103,42 @@ struct DiffViewer<HeaderTrailing: View>: View {
         isRightSide: Bool
     ) -> some View {
         if let line {
+            let commentLineNum: Int? = if isRightSide {
+                line.newNumber
+            } else if line.kind == .removed {
+                line.oldNumber
+            } else {
+                nil
+            }
+
             HStack(alignment: .top, spacing: 0) {
-                Text((isRightSide ? line.newNumber : line.oldNumber).map(String.init) ?? "")
-                    .frame(width: gutterDigitsWidth, alignment: .trailing)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
+                if let adapter = threadAdapter, let num = commentLineNum {
+                    Button {
+                        adapter.onCommentOnLine(num, isRightSide, line.text)
+                    } label: {
+                        HStack(spacing: 0) {
+                            commentPlusBadge()
+                            Text("\(num)")
+                                .frame(width: gutterDigitsWidth, alignment: .trailing)
+                                .foregroundStyle(.tertiary)
+                                .monospacedDigit()
+                        }
+                        .frame(minHeight: rowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .help("在\(isRightSide ? "新版" : "舊版")第 \(num) 行留言")
+                    .accessibilityLabel("在\(isRightSide ? "新版" : "舊版")第 \(num) 行留言")
+                } else {
+                    if threadAdapter != nil {
+                        Color.clear.frame(width: commentPlusWidth)
+                    }
+                    Text((isRightSide ? line.newNumber : line.oldNumber).map(String.init) ?? "")
+                        .frame(width: gutterDigitsWidth, alignment: .trailing)
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
                 Text(lineMarker(line.kind))
                     .frame(width: 16)
                     .foregroundStyle(lineAccentColor(line.kind))
@@ -1092,11 +1161,11 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 if let adapter = threadAdapter {
                     if isRightSide, let num = line.newNumber {
                         Button("在這行留言", systemImage: "plus.bubble") {
-                            adapter.onCommentOnLine(num, true)
+                            adapter.onCommentOnLine(num, true, line.text)
                         }
                     } else if !isRightSide, line.kind == .removed, let num = line.oldNumber {
                         Button("在舊版這行留言", systemImage: "plus.bubble") {
-                            adapter.onCommentOnLine(num, false)
+                            adapter.onCommentOnLine(num, false, line.text)
                         }
                     }
                 }
@@ -1217,15 +1286,37 @@ struct DiffViewer<HeaderTrailing: View>: View {
     }
 
     private func fullFileLineRow(_ line: FullFileLine, isDeletedPreview: Bool, contentWidth: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: 0) {
+        let isRightSide = !isDeletedPreview
+        return HStack(alignment: .top, spacing: 0) {
             Color.clear
                 .frame(width: 8)
 
-            Text("\(line.lineNumber)")
-                .frame(width: gutterDigitsWidth, alignment: .trailing)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
+            if let adapter = threadAdapter {
+                Button {
+                    adapter.onCommentOnLine(line.lineNumber, isRightSide, line.text)
+                } label: {
+                    HStack(spacing: 0) {
+                        commentPlusBadge()
+                        Text("\(line.lineNumber)")
+                            .frame(width: gutterDigitsWidth, alignment: .trailing)
+                            .foregroundStyle(.tertiary)
+                            .monospacedDigit()
+                    }
+                    .frame(minHeight: rowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .help("在\(isRightSide ? "新版" : "舊版")第 \(line.lineNumber) 行留言")
+                .accessibilityLabel("在\(isRightSide ? "新版" : "舊版")第 \(line.lineNumber) 行留言")
                 .padding(.trailing, 10)
+            } else {
+                Text("\(line.lineNumber)")
+                    .frame(width: gutterDigitsWidth, alignment: .trailing)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                    .padding(.trailing, 10)
+            }
 
             Group {
                 if wordWrap {
@@ -1255,14 +1346,14 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 HStack(spacing: 4) {
                     Rectangle()
                         .fill(Theme.voteRejected)
-                        .frame(width: gutterDigitsWidth + 14, height: 2)
+                        .frame(width: commentPlusWidth + gutterDigitsWidth + 14, height: 2)
                 }
             }
         }
         .contextMenu {
             if let adapter = threadAdapter {
                 Button("在這行留言", systemImage: "plus.bubble") {
-                    adapter.onCommentOnLine(line.lineNumber, !isDeletedPreview)
+                    adapter.onCommentOnLine(line.lineNumber, isRightSide, line.text)
                 }
             }
             Button("複製這行", systemImage: "doc.on.doc") {

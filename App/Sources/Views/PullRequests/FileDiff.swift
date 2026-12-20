@@ -709,9 +709,9 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
             onReply: { thread in
                 composer = .reply(thread: thread.id, parent: thread.comments.first?.id ?? 0)
             },
-            onCommentOnLine: { line, rightSide in
+            onCommentOnLine: { line, rightSide, lineText in
                 let targetPath = rightSide ? change.displayPath : (change.originalPath ?? change.displayPath)
-                composer = .fileLine(path: targetPath, line: line, rightSide: rightSide)
+                composer = .fileLine(path: targetPath, line: line, rightSide: rightSide, lineText: lineText)
             },
             onSetStatus: { thread, status in
                 guard let client = session.client else { return }

@@ -388,7 +388,7 @@ enum CommentTarget: Identifiable, Hashable {
     case newThread
     case reply(thread: Int, parent: Int)
     case edit(thread: Int, comment: Int, text: String)
-    case fileLine(path: String, line: Int, rightSide: Bool)
+    case fileLine(path: String, line: Int, rightSide: Bool, lineText: String = "")
     var id: String { String(describing: self) }
 }
 
