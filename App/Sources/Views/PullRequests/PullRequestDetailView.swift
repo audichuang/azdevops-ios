@@ -15,6 +15,7 @@ struct PullRequestDetailView: View {
     @State private var appliedLaunchHooks = false
     @State private var composer: CommentTarget?
     @State private var showComplete = false
+    @State private var showAbandonFeedback = false
 
     init(pullRequest: PullRequest) {
         let launch = PRLaunchConfig.current
@@ -57,6 +58,41 @@ struct PullRequestDetailView: View {
         .alert("操作失敗", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("好") {}
         } message: { Text(model.actionError ?? "") }
+        .overlay(alignment: .bottom) {
+            if showAbandonFeedback && model.pr.status == "abandoned" {
+                abandonFeedbackBanner
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: showAbandonFeedback)
+        .task(id: showAbandonFeedback) {
+            guard showAbandonFeedback else { return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { showAbandonFeedback = false }
+        }
+    }
+
+    private var abandonFeedbackBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(.secondary)
+            Text("已放棄 !\(model.pr.id)")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Button("重新啟用") {
+                Task { await setStatus("active") }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .capsule)
+        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        .frame(maxWidth: 460)
     }
 
     // MARK: - Layouts
@@ -264,18 +300,22 @@ struct PullRequestDetailView: View {
                 Button { showComplete = true } label: { Label("完成", systemImage: "arrow.triangle.merge") }
             }
         }
-        ToolbarItem(placement: .secondaryAction) {
-            Menu {
-                if model.pr.status == "active" {
-                    Button { Task { await setDraft(!(model.pr.isDraft ?? false)) } } label: {
-                        Label(model.pr.isDraft == true ? "標為可審查" : "轉成草稿", systemImage: "pencil")
-                    }
-                    Button(role: .destructive) { Task { await setStatus("abandoned") } } label: { Label("放棄", systemImage: "xmark.circle") }
-                } else if model.pr.status == "abandoned" {
-                    Button { Task { await setStatus("active") } } label: { Label("重新啟用", systemImage: "arrow.uturn.backward") }
+        ToolbarItemGroup(placement: .secondaryAction) {
+            if model.pr.status == "active" {
+                Button { Task { await setDraft(!(model.pr.isDraft ?? false)) } } label: {
+                    Label(model.pr.isDraft == true ? "標為可審查" : "轉成草稿", systemImage: "pencil")
                 }
-                if let url = webURL { ShareLink(item: url) { Label("分享連結", systemImage: "square.and.arrow.up") } }
-            } label: { Label("更多", systemImage: "ellipsis") }
+                Button(role: .destructive) { Task { await setStatus("abandoned") } } label: {
+                    Label("放棄", systemImage: "xmark.circle")
+                }
+            } else if model.pr.status == "abandoned" {
+                Button { Task { await setStatus("active") } } label: {
+                    Label("重新啟用", systemImage: "arrow.uturn.backward")
+                }
+            }
+            if let url = webURL {
+                ShareLink(item: url) { Label("分享連結", systemImage: "square.and.arrow.up") }
+            }
         }
     }
 
@@ -303,6 +343,9 @@ struct PullRequestDetailView: View {
         guard let client = session.client else { return }
         var u = AzureClient.PullRequestUpdate(); u.status = status
         await model.perform(client) { try await client.updatePullRequest(model.pr, u) }
+        if model.actionError == nil {
+            showAbandonFeedback = (status == "abandoned")
+        }
     }
 }
 
