@@ -292,10 +292,28 @@ struct PullRequestDetailView: View {
         if model.pr.status == "active" {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    ForEach([Vote.approved, .approvedWithSuggestions, .waitingForAuthor, .rejected, .none], id: \.self) { vote in
-                        Button { Task { await cast(vote) } } label: { Label(vote == .none ? "重設投票" : vote.label, systemImage: vote.symbol) }
+                    Section(myVote == .none ? "選擇審查結果" : "目前：\(myVote.label)") {
+                        ForEach([Vote.approved, .approvedWithSuggestions, .waitingForAuthor, .rejected], id: \.self) { vote in
+                            Button { Task { await cast(vote) } } label: {
+                                if vote == myVote {
+                                    Label("\(vote.actionLabel)（目前）", systemImage: "checkmark")
+                                } else {
+                                    Label(vote.actionLabel, systemImage: vote.symbol)
+                                }
+                            }
+                        }
                     }
-                } label: { Label("投票", systemImage: myVote.symbol) }
+                    if myVote != .none {
+                        Divider()
+                        Button { Task { await cast(.none) } } label: {
+                            Label(Vote.none.actionLabel, systemImage: Vote.none.symbol)
+                        }
+                    }
+                } label: {
+                    Label(myVote == .none ? "審查" : myVote.label, systemImage: myVote.symbol)
+                        .foregroundStyle(myVote == .none ? Color.accentColor : myVote.tint)
+                }
+                .accessibilityLabel(myVote == .none ? "送出審查" : "審查，目前：\(myVote.label)")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showComplete = true } label: { Label("完成", systemImage: "arrow.triangle.merge") }

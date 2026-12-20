@@ -46,7 +46,7 @@ struct InboxScreen: View {
                 Section("等我審核（\(model.awaitingReview.count)）") {
                     ForEach(model.awaitingReview) { pr in
                         NavigationLink(value: pr) { PullRequestRow(pr: pr, me: session.myIdentityId) }
-                            .swipeActions(edge: .leading) {
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 Button("核准", systemImage: "checkmark") { Task { await approve(pr) } }.tint(Theme.voteApproved)
                             }
                     }

@@ -195,3 +195,135 @@ extension MergeStrategy {
         switch self { case .noFastForward: "合併（不快轉）"; case .squash: "Squash 合併"; case .rebase: "Rebase 並快轉"; case .rebaseMerge: "半線性合併" }
     }
 }
+
+/// Centralized review submission sheet opened directly from diff views (2-tap vote from diff).
+struct SubmitReviewSheet: View {
+    let model: PullRequestDetailModel
+    @Environment(Session.self) private var session
+    @Environment(AppRouter.self) private var router
+    @Environment(\.dismiss) private var dismiss
+    @State private var busyVote: Vote?
+
+    private var myVote: Vote {
+        model.pr.reviewers?.first { $0.id == session.myIdentityId }?.voteValue ?? .none
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text("!\(model.pr.id)")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            if myVote != .none {
+                                Pill(text: "目前：\(myVote.label)", systemImage: myVote.symbol, tint: myVote.tint)
+                            }
+                        }
+                        Text(model.pr.title)
+                            .font(.headline)
+                            .lineLimit(2)
+                        HStack(spacing: 12) {
+                            Label(
+                                model.activeCommentCount > 0 ? "\(model.activeCommentCount) 則未解決討論" : "沒有未解決討論",
+                                systemImage: model.activeCommentCount > 0 ? "bubble.left.and.exclamationmark.bubble.right" : "checkmark.bubble"
+                            )
+                            if !model.orderedFiles.isEmpty {
+                                Label(
+                                    "已檢視 \(model.viewedFileCount)/\(model.orderedFiles.count)",
+                                    systemImage: "checklist"
+                                )
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section("選擇審查結果") {
+                    ForEach([Vote.approved, .approvedWithSuggestions, .waitingForAuthor, .rejected], id: \.self) { vote in
+                        voteRow(vote)
+                    }
+                }
+
+                if myVote != .none {
+                    Section {
+                        voteRow(.none)
+                    }
+                }
+
+                if let error = model.actionError {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("送出審查")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉", role: .cancel) { dismiss() }
+                        .disabled(busyVote != nil)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func voteRow(_ vote: Vote) -> some View {
+        let isCurrent = vote == myVote && vote != .none
+        return Button {
+            Task { await submit(vote) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: vote.symbol)
+                    .font(.title3)
+                    .foregroundStyle(vote == .none ? .secondary : vote.tint)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(vote.actionLabel)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(vote.actionSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if busyVote == vote {
+                    ProgressView().controlSize(.small)
+                } else if isCurrent {
+                    Text("目前")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(vote.tint)
+                    Image(systemName: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(vote.tint)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busyVote != nil)
+    }
+
+    private func submit(_ vote: Vote) async {
+        guard let client = session.client, let me = session.myIdentityId else { return }
+        busyVote = vote
+        let prId = model.pr.id
+        let repoId = model.pr.repository.id
+        await model.perform(client) {
+            try await client.vote(model.pr, reviewerId: me, vote: vote)
+            router.publishPRMutation(.voted(prId: prId, repositoryId: repoId, reviewerId: me, vote: vote))
+        }
+        busyVote = nil
+        if model.actionError == nil {
+            router.publishPRMutation(.updated(model.pr))
+            dismiss()
+        }
+    }
+}

@@ -13,6 +13,7 @@ struct PRFilesWorkspaceView: View {
     @State private var collapsedFolders: Set<String> = []
     @State private var showFileTree = true
     @State private var composer: CommentTarget?
+    @State private var showSubmitReview = false
 
     private var orderedFiles: [ChangeEntry] { model.orderedFiles }
     private var navigator: PRFileNavigator { PRFileNavigator(orderedFiles: orderedFiles, selectedPath: selectedFilePath) }
@@ -42,6 +43,9 @@ struct PRFilesWorkspaceView: View {
             CommentComposer(target: target, pr: model.pr) {
                 if let c = session.client { await model.load(c) }
             }
+        }
+        .sheet(isPresented: $showSubmitReview) {
+            SubmitReviewSheet(model: model)
         }
         .fullScreenCover(isPresented: $isFullScreen) {
             PRFullScreenDiffCover(
@@ -130,6 +134,17 @@ struct PRFilesWorkspaceView: View {
 
                     viewedButton(for: change)
                     prevNextControls
+                    if model.pr.status == "active" {
+                        Button {
+                            showSubmitReview = true
+                        } label: {
+                            Label("送出審查", systemImage: "checkmark.seal")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .accessibilityLabel("送出審查")
+                    }
                     Button {
                         isFullScreen = true
                     } label: {
@@ -244,6 +259,7 @@ private struct PRFullScreenDiffCover: View {
 
     @Environment(Session.self) private var session
     @State private var composer: CommentTarget?
+    @State private var showSubmitReview = false
 
     private var orderedFiles: [ChangeEntry] { model.orderedFiles }
     private var navigator: PRFileNavigator { PRFileNavigator(orderedFiles: orderedFiles, selectedPath: selectedFilePath) }
@@ -291,6 +307,14 @@ private struct PRFullScreenDiffCover: View {
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if model.pr.status == "active" {
+                        Button {
+                            showSubmitReview = true
+                        } label: {
+                            Label("送出審查", systemImage: "checkmark.seal")
+                        }
+                    }
+
                     if let change = selectedChange {
                         let viewed = model.isViewed(change.displayPath)
                         Button {
@@ -345,6 +369,9 @@ private struct PRFullScreenDiffCover: View {
             CommentComposer(target: target, pr: model.pr) {
                 if let c = session.client { await model.load(c) }
             }
+        }
+        .sheet(isPresented: $showSubmitReview) {
+            SubmitReviewSheet(model: model)
         }
     }
 }
@@ -419,6 +446,7 @@ struct PRFileDiffScreen: View {
     @Environment(Session.self) private var session
     @State private var currentPath: String
     @State private var composer: CommentTarget?
+    @State private var showSubmitReview = false
 
     init(model: PullRequestDetailModel, initialPath: String, diffMode: Binding<DiffDisplayMode>) {
         self.model = model
@@ -453,6 +481,14 @@ struct PRFileDiffScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if model.pr.status == "active" {
+                    Button {
+                        showSubmitReview = true
+                    } label: {
+                        Label("送出審查", systemImage: "checkmark.seal")
+                    }
+                }
+
                 if let change = currentChange {
                     let viewed = model.isViewed(change.displayPath)
                     Button {
@@ -485,6 +521,9 @@ struct PRFileDiffScreen: View {
             CommentComposer(target: target, pr: model.pr) {
                 if let c = session.client { await model.load(c) }
             }
+        }
+        .sheet(isPresented: $showSubmitReview) {
+            SubmitReviewSheet(model: model)
         }
     }
 }

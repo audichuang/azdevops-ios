@@ -124,6 +124,25 @@ extension Vote {
         case .rejected: "已拒絕"
         }
     }
+    /// Action verb wording for casting or changing a review vote.
+    var actionLabel: String {
+        switch self {
+        case .approved: "核准"
+        case .approvedWithSuggestions: "核准並附建議"
+        case .waitingForAuthor: "要求修改"
+        case .rejected: "拒絕"
+        case .none: "重設投票"
+        }
+    }
+    var actionSubtitle: String {
+        switch self {
+        case .approved: "同意目前變更"
+        case .approvedWithSuggestions: "可合併，但附帶建議"
+        case .waitingForAuthor: "等待作者修改後再審查"
+        case .rejected: "不建議合併目前變更"
+        case .none: "清除目前的審查投票"
+        }
+    }
     var symbol: String {
         switch self {
         case .approved: "checkmark.circle.fill"
