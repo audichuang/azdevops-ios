@@ -200,4 +200,60 @@ struct CreatePullRequestAppTests {
         #expect(model.toastMessage == "示範模式不會建立")
         #expect(transport.requests.isEmpty)
     }
+
+    @Test func canSubmitIsDisabledWhileAddingWorkItemIsInFlight() async throws {
+        actor Gate {
+            private var conts: [CheckedContinuation<Void, Never>] = []
+            private var opened = false
+            func wait() async {
+                if opened { return }
+                await withCheckedContinuation { c in
+                    if opened { c.resume() } else { conts.append(c) }
+                }
+            }
+            func open() {
+                opened = true
+                let list = conts; conts = []
+                list.forEach { $0.resume() }
+            }
+        }
+
+        let repo = try Self.makeRepo()
+        let mainRef = try Self.makeRef("main")
+        let featureRef = try Self.makeRef("feature/wi-link")
+        let started = Gate()
+        let release = Gate()
+
+        let transport = ScriptedTransport { req in
+            let path = req.url?.path ?? ""
+            if path.contains("/wit/workitems/42") {
+                await started.open()
+                await release.wait()
+                let wi = #"{"id":42,"rev":1,"fields":{"System.Title":"Fix link","System.WorkItemType":"Task","System.State":"Active"}}"#
+                return (Data(wi.utf8), 200)
+            }
+            if req.httpMethod == "POST", path.hasSuffix("/pullrequests") {
+                Issue.record("submit must not fire while addingWorkItem is in flight")
+            }
+            return (Data(#"{"value":[]}"#.utf8), 200)
+        }
+
+        let client = AzureClient(organization: "example", token: "t", transport: transport)
+        let model = CreatePullRequestModel(repo: repo, sourceBranch: featureRef, branches: [mainRef, featureRef], stats: nil, client: client)
+        model.title = "Link work item"
+        model.workItemQuery = "42"
+        #expect(model.canSubmit == true)
+
+        let addTask = Task { await model.addWorkItem() }
+        await started.wait()
+        #expect(model.addingWorkItem == true)
+        #expect(model.canSubmit == false)
+        #expect(await model.submit(isDemo: false) == nil)
+
+        await release.open()
+        await addTask.value
+        #expect(model.addingWorkItem == false)
+        #expect(model.linkedWorkItems.map(\.id) == [42])
+        #expect(model.canSubmit == true)
+    }
 }

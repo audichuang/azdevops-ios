@@ -93,6 +93,7 @@ final class CreatePullRequestModel {
     var canSubmit: Bool {
         !saving
             && !verifying
+            && !addingWorkItem
             && !needsVerificationBeforeRetry
             && existingPR == nil
             && targetBranch != nil
