@@ -153,6 +153,8 @@ final class WorkItemEditModel {
     }
 
     var ops: [PatchOp] { draft.patchOps(from: baseItem) }
+    var effortError: String? { draft.isEffortValid ? nil : "請輸入有效的數字" }
+    var canSave: Bool { !busy && draft.isEffortValid && !ops.isEmpty && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty }
 
     func loadMeta(client: AzureClient, project: String) async {
         meta = await ProjectMetadata.load(client, project: project)
@@ -160,6 +162,7 @@ final class WorkItemEditModel {
     }
 
     func save(client: AzureClient, isDemo: Bool) async -> WorkItem? {
+        guard draft.isEffortValid else { return nil }
         if isDemo { error = "示範資料不會送出變更。"; return nil }
         let patch = ops
         guard !patch.isEmpty else { return nil }
@@ -201,8 +204,13 @@ struct WorkItemEditSheet: View {
                     PathPicker(title: "疊代", selection: $editModel.draft.iteration, options: editModel.meta.iterations)
                     PriorityPicker(priority: $editModel.draft.priority)
                     if editModel.baseItem.effortField != nil {
-                        LabeledContent("點數") {
-                            TextField("0", value: $editModel.draft.effort, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        VStack(alignment: .leading, spacing: 4) {
+                            LabeledContent("點數") {
+                                TextField("未設定", text: $editModel.draft.effortText).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            }
+                            if let effortError = editModel.effortError {
+                                Text(effortError).font(.caption).foregroundStyle(.red)
+                            }
                         }
                     }
                 }
@@ -215,7 +223,7 @@ struct WorkItemEditSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") { Task { await save() } }.disabled(editModel.busy || editModel.ops.isEmpty || editModel.draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("儲存") { Task { await save() } }.disabled(!editModel.canSave)
                 }
             }
             .task {

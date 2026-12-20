@@ -11,7 +11,36 @@ struct WorkItemDraft: Equatable {
     var iteration: String
     var priority: Int?
     var tags: [String]
-    var effort: Double?
+    var effortText: String
+
+    private var trimmedEffortText: String {
+        effortText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isEffortValid: Bool {
+        let text = trimmedEffortText
+        guard !text.isEmpty else { return true }
+        guard let value = Double(text), value.isFinite else { return false }
+        return true
+    }
+
+    var effort: Double? {
+        get {
+            let text = trimmedEffortText
+            guard !text.isEmpty, let value = Double(text), value.isFinite else { return nil }
+            return value
+        }
+        set {
+            effortText = Self.formatEffort(newValue)
+        }
+    }
+
+    private static func formatEffort(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "" }
+        return value.rounded() == value && value >= Double(Int.min) && value <= Double(Int.max)
+            ? String(Int(value))
+            : String(value)
+    }
 
     init(item: WorkItem) {
         title = item.title
@@ -20,7 +49,7 @@ struct WorkItemDraft: Equatable {
         iteration = item.string("System.IterationPath") ?? ""
         priority = item.fields["Microsoft.VSTS.Common.Priority"]?.double.map(Int.init)
         tags = item.tags
-        effort = item.effort
+        effortText = Self.formatEffort(item.effort)
     }
 
     func patchOps(from item: WorkItem) -> [PatchOp] {
@@ -39,7 +68,7 @@ struct WorkItemDraft: Equatable {
             }
         }
         if tags != old.tags { ops.append(.set("System.Tags", tags.joined(separator: "; "))) }
-        if effort != old.effort {
+        if isEffortValid, effort != old.effort {
             let field = item.effortField ?? "Microsoft.VSTS.Scheduling.StoryPoints"
             if let effort {
                 ops.append(PatchOp("add", "/fields/" + field, .number(effort)))

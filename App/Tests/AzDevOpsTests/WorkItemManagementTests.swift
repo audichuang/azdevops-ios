@@ -97,6 +97,53 @@ private extension WorkItemTypeInfo {
         #expect(agileOps[1].op == "remove" && agileOps[1].path == "/fields/Microsoft.VSTS.Scheduling.StoryPoints" && agileOps[1].value == nil)
     }
 
+    @MainActor
+    @Test func invalidEffortTextBlocksSaveAndEmitsNoRemoveOp() async throws {
+        final class RecordingTransport: Transport, @unchecked Sendable {
+            nonisolated(unsafe) var callCount = 0
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                callCount += 1
+                return (Data(#"{"id":10,"rev":8,"fields":{}}"#.utf8),
+                        HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let wi = item(10, points: 5, rev: 7)
+        let editModel = WorkItemEditModel(item: wi)
+        #expect(editModel.draft.effortText == "5")
+        #expect(editModel.draft.isEffortValid)
+        #expect(editModel.effortError == nil)
+
+        // Unparseable "." must produce no remove op and block Save.
+        editModel.draft.effortText = "."
+        #expect(!editModel.draft.isEffortValid)
+        #expect(editModel.effortError != nil)
+        #expect(editModel.ops.isEmpty)
+        #expect(!editModel.canSave)
+
+        // Even with another valid change (title), invalid effort still blocks Save and never sends remove.
+        editModel.draft.title = "Updated title"
+        #expect(!editModel.ops.contains { $0.op == "remove" && $0.path.contains("StoryPoints") })
+        #expect(!editModel.canSave)
+
+        let transport = RecordingTransport()
+        let client = AzureClient(organization: "org", token: "t", transport: transport)
+        let saved = await editModel.save(client: client, isDemo: false)
+        #expect(saved == nil)
+        #expect(transport.callCount == 0)
+
+        // Non-numeric text also blocks Save.
+        editModel.draft.effortText = "abc"
+        #expect(!editModel.draft.isEffortValid)
+        #expect(!editModel.canSave)
+
+        // Empty string explicitly removes StoryPoints and re-enables Save.
+        editModel.draft.effortText = ""
+        #expect(editModel.draft.isEffortValid)
+        #expect(editModel.effortError == nil)
+        #expect(editModel.ops.contains { $0.op == "remove" && $0.path == "/fields/Microsoft.VSTS.Scheduling.StoryPoints" })
+        #expect(editModel.canSave)
+    }
+
     @Test func tagsAreTrimmedDeduplicatedAndSemicolonFree() {
         #expect(WorkItemDraft.adding(tag: "  ios ", to: ["a"]) == ["a", "ios"])
         #expect(WorkItemDraft.adding(tag: "IOS", to: ["ios"]) == ["ios"])
