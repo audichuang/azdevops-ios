@@ -44,10 +44,10 @@ struct BoardCardView: View {
             if !item.tags.isEmpty || showLaneTag != nil {
                 FlowRow(spacing: 5) {
                     if let lane = showLaneTag {
-                        Pill(text: lane, systemImage: "bolt.fill", tint: .orange)
+                        Pill(text: lane, systemImage: "bolt.fill", tone: .warning)
                     }
                     ForEach(item.tags, id: \.self) { tag in
-                        Pill(text: tag, tint: .indigo)
+                        Pill(text: tag, tone: .info)
                     }
                 }
             }
@@ -103,8 +103,8 @@ struct BoardCardView: View {
 
     private func priorityBadge(_ p: Int) -> some View {
         let tint: Color = switch p {
-        case 1: .red
-        case 2: .orange
+        case 1: Theme.voteRejected
+        case 2: Theme.voteWaiting
         default: .secondary
         }
         return Text("P\(p)")
@@ -140,7 +140,7 @@ struct BoardCardView: View {
                     Text("\(childProgress.done)/\(childProgress.total)").monospacedDigit()
                 }
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(allDone ? .green : .secondary)
+                .foregroundStyle(allDone ? Theme.voteApproved : .secondary)
             }
             if commentCount > 0 {
                 HStack(spacing: 3) {

@@ -32,7 +32,7 @@ struct Avatar: View {
     }
 
     private var color: Color {
-        let palette: [Color] = [.blue, .indigo, .purple, .pink, .orange, .teal, .green, .cyan]
+        let palette: [Color] = [Theme.accent, Theme.prCompleted, Theme.voteWaiting, Theme.voteApproved, Theme.witFallback["Feature"]!, Theme.witFallback["User Story"]!, Theme.witFallback["Issue"]!, Theme.witFallback["Test Case"]!]
         let hash = (identity?.id ?? "").unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }
         return palette[hash % palette.count]
     }
@@ -59,10 +59,47 @@ struct Avatar: View {
 
 enum AvatarCache { nonisolated(unsafe) static let shared = NSCache<NSString, UIImage>() }
 
+/// Fill/text pairs for pills: text uses the *OnTint tokens because plain status colours lose contrast on their own 12% tint.
+enum Tone {
+    case info, neutral, success, lime, warning, danger, purple, yellow
+    var fill: Color {
+        switch self {
+        case .info: Theme.accent
+        case .neutral: Theme.prDraft
+        case .success: Theme.voteApproved
+        case .lime: Theme.voteApprovedSuggest
+        case .warning: Theme.voteWaiting
+        case .danger: Theme.voteRejected
+        case .purple: Theme.prCompleted
+        case .yellow: Theme.checkRunning
+        }
+    }
+    var text: Color {
+        switch self {
+        case .info: Theme.blueOnTint
+        case .neutral: Theme.grayOnTint
+        case .success: Theme.greenOnTint
+        case .lime: Theme.limeOnTint
+        case .warning: Theme.orangeOnTint
+        case .danger: Theme.redOnTint
+        case .purple: Theme.purpleOnTint
+        case .yellow: Theme.yellowOnTint
+        }
+    }
+}
+
 struct Pill: View {
     let text: String
     var systemImage: String? = nil
-    var tint: Color = .secondary
+    var fill: Color
+    var textColor: Color
+    init(text: String, systemImage: String? = nil, tone: Tone = .neutral) {
+        self.text = text; self.systemImage = systemImage; fill = tone.fill; textColor = tone.text
+    }
+    /// For colours that come from the server (work item types, states): neutral text, tinted fill.
+    init(text: String, systemImage: String? = nil, tint: Color) {
+        self.text = text; self.systemImage = systemImage; fill = tint; textColor = .primary
+    }
     var body: some View {
         Label {
             Text(text)
@@ -70,10 +107,10 @@ struct Pill: View {
             if let systemImage { Image(systemName: systemImage) }
         }
         .labelStyle(.titleAndIcon)
-        .font(.caption.weight(.semibold))
+        .font(Theme.Font.pill)
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .foregroundStyle(tint)
-        .background(tint.opacity(0.14), in: .capsule)
+        .foregroundStyle(textColor)
+        .background(fill.opacity(0.12), in: .capsule)
     }
 }
 
@@ -106,10 +143,11 @@ extension Vote {
     }
     var tint: Color {
         switch self {
-        case .approved, .approvedWithSuggestions: .green
-        case .none: .secondary
-        case .waitingForAuthor: .orange
-        case .rejected: .red
+        case .approved: Theme.voteApproved
+        case .approvedWithSuggestions: Theme.voteApprovedSuggest
+        case .none: Theme.voteNone
+        case .waitingForAuthor: Theme.voteWaiting
+        case .rejected: Theme.voteRejected
         }
     }
 }

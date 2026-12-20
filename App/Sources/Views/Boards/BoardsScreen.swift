@@ -755,11 +755,11 @@ private struct CompactColumnPage: View {
             var out: [CardSection] = []
             let doing = model.cards(in: column, done: false, lane: nil, search: search)
             if !doing.isEmpty {
-                out.append(CardSection(id: "doing", title: "進行中", accent: .blue, items: doing))
+                out.append(CardSection(id: "doing", title: "進行中", accent: Theme.accent, items: doing))
             }
             let done = model.cards(in: column, done: true, lane: nil, search: search)
             if !done.isEmpty {
-                out.append(CardSection(id: "done", title: "已完成", accent: .green, items: done))
+                out.append(CardSection(id: "done", title: "已完成", accent: Theme.voteApproved, items: done))
             }
             return out
         } else {
@@ -861,8 +861,8 @@ private struct WIPBadge: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
-        .foregroundStyle(isOverLimit ? .orange : .secondary)
-        .background(isOverLimit ? Color.orange.opacity(0.16) : Color(.tertiarySystemFill), in: .capsule)
+        .foregroundStyle(isOverLimit ? Theme.orangeOnTint : .secondary)
+        .background(isOverLimit ? Theme.voteWaiting.opacity(0.16) : Color(.tertiarySystemFill), in: .capsule)
     }
 }
 

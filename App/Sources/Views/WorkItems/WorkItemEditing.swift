@@ -99,9 +99,9 @@ struct TagEditor: View {
                             HStack(spacing: 4) { Text(tag); Image(systemName: "xmark.circle.fill") }.font(.caption.weight(.semibold))
                                 .lineLimit(1).fixedSize()
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(Color.indigo.opacity(0.14), in: .capsule)
+                                .background(Theme.accent.opacity(0.12), in: .capsule)
                         }
-                        .buttonStyle(.plain).foregroundStyle(.indigo)
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent)
                         .accessibilityLabel("移除標籤 \(tag)")
                     }
                 }
@@ -114,7 +114,7 @@ struct TagEditor: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(matching.prefix(12), id: \.self) { tag in
-                            Button { tags = WorkItemDraft.adding(tag: tag, to: tags) } label: { Pill(text: tag, systemImage: "plus", tint: .secondary) }.buttonStyle(.plain)
+                            Button { tags = WorkItemDraft.adding(tag: tag, to: tags) } label: { Pill(text: tag, systemImage: "plus", tone: .neutral) }.buttonStyle(.plain)
                         }
                     }
                 }
@@ -215,7 +215,7 @@ struct WorkItemEditSheet: View {
                     }
                 }
                 Section("標籤") { TagEditor(tags: $editModel.draft.tags, suggestions: editModel.meta.tags) }
-                if let error = editModel.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+                if let error = editModel.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.voteRejected).font(.footnote) } }
             }
             .overlay { if editModel.loadingMeta && editModel.meta.members.isEmpty { ProgressView().controlSize(.small).frame(maxHeight: .infinity, alignment: .top).padding(.top, 4) } }
             .navigationTitle("編輯 #\(editModel.baseItem.id)")
@@ -361,7 +361,7 @@ struct NewWorkItemSheet: View {
                     PriorityPicker(priority: $form.priority)
                 }
                 Section("標籤") { TagEditor(tags: $form.tags, suggestions: form.meta.tags) }
-                if let error = form.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+                if let error = form.error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.voteRejected).font(.footnote) } }
             }
             .navigationTitle("新增工作項目")
             .navigationBarTitleDisplayMode(.inline)

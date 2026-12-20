@@ -92,7 +92,7 @@ struct QueriesSidebar: View {
         List(selection: $model.selected) {
             switch result {
             case .loading: ProgressView().frame(maxWidth: .infinity)
-            case let .failed(error): Text(error.localizedDescription).foregroundStyle(.red)
+            case let .failed(error): Text(error.localizedDescription).foregroundStyle(Theme.voteRejected)
             case let .loaded(value):
                 if value.hierarchical {
                     Label("這是樹狀或關聯查詢，已展開成目標項目的平面清單。", systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
@@ -224,7 +224,7 @@ struct SprintRow: View {
             Text(iteration.name).font(.headline)
             HStack(spacing: 6) {
                 Text(rangeText).font(.caption).foregroundStyle(.secondary)
-                if iteration.frame == .current, let left = iteration.daysLeft() { Pill(text: "剩 \(left) 天", tint: .blue) }
+                if iteration.frame == .current, let left = iteration.daysLeft() { Pill(text: "剩 \(left) 天", tone: .info) }
             }
         }
     }
@@ -308,7 +308,7 @@ struct SprintDetailView: View {
                 Spacer()
                 Text("\(format(done)) / \(format(total)) \(unit)（\(Int((fraction * 100).rounded()))%）").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
-            ProgressView(value: fraction).tint(.green)
+            ProgressView(value: fraction).tint(Theme.voteApproved)
         }
     }
 

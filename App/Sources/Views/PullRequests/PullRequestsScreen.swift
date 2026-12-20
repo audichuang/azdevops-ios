@@ -155,11 +155,11 @@ struct PullRequestRow: View {
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
-                    if pr.isDraft == true { Pill(text: "草稿", systemImage: "pencil", tint: .secondary) }
-                    if pr.mergeStatus == "conflicts" { Pill(text: "衝突", systemImage: "exclamationmark.triangle.fill", tint: .orange) }
-                    if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tint: .purple) }
-                    if pr.status == "completed" { Pill(text: "已完成", systemImage: "checkmark", tint: .green) }
-                    if pr.status == "abandoned" { Pill(text: "已放棄", systemImage: "xmark", tint: .secondary) }
+                    if pr.isDraft == true { Pill(text: "草稿", systemImage: "pencil", tone: .neutral) }
+                    if pr.mergeStatus == "conflicts" { Pill(text: "衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning) }
+                    if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tone: .purple) }
+                    if pr.status == "completed" { Pill(text: "已完成", systemImage: "checkmark", tone: .success) }
+                    if pr.status == "abandoned" { Pill(text: "已放棄", systemImage: "xmark", tone: .neutral) }
                     Spacer()
                     reviewers
                 }

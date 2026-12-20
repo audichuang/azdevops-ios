@@ -160,10 +160,10 @@ struct DiffViewer<HeaderTrailing: View>: View {
     }
 
     private var badgeColor: Color {
-        if changeTypes.contains("add") { return .green }
-        if changeTypes.contains("delete") { return .red }
-        if changeTypes.contains("rename") { return .purple }
-        return .orange
+        if changeTypes.contains("add") { return Theme.voteApproved }
+        if changeTypes.contains("delete") { return Theme.voteRejected }
+        if changeTypes.contains("rename") { return Theme.prCompleted }
+        return Theme.voteWaiting
     }
 
     private var gutterDigitsWidth: CGFloat {
@@ -279,11 +279,11 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 HStack(spacing: 4) {
                     if doc.addedCount > 0 {
                         Text("+\(doc.addedCount)")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Theme.voteApproved)
                     }
                     if doc.removedCount > 0 {
                         Text("−\(doc.removedCount)")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.voteRejected)
                     }
                 }
                 .font(.caption.weight(.semibold).monospacedDigit())
@@ -696,7 +696,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             if doc.isDeletedFilePreview {
                 HStack(spacing: 8) {
                     Image(systemName: "trash")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.voteRejected)
                     Text("此檔案已刪除，以下顯示刪除前的完整內容。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -704,7 +704,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.red.opacity(0.08))
+                .background(Theme.diffDelBG)
                 Divider()
             }
 
@@ -760,7 +760,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             if line.deletedBeforeCount > 0 {
                 HStack(spacing: 4) {
                     Rectangle()
-                        .fill(Color.red)
+                        .fill(Theme.voteRejected)
                         .frame(width: gutterDigitsWidth + 14, height: 2)
                 }
             }
@@ -886,7 +886,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
             return Text(text)
         }
         var attr = AttributedString()
-        let highlightColor: Color = kind == .added ? .green.opacity(0.32) : .red.opacity(0.32)
+        let highlightColor: Color = kind == .added ? Theme.diffAddWord : Theme.diffDelWord
         for seg in segments {
             var part = AttributedString(seg.text)
             if seg.isHighlighted {
@@ -907,8 +907,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     private func lineAccentColor(_ kind: DiffLine.Kind) -> Color {
         switch kind {
-        case .added: return .green
-        case .removed: return .red
+        case .added: return Theme.voteApproved
+        case .removed: return Theme.voteRejected
         case .gap: return .secondary
         case .context: return .primary
         }
@@ -916,26 +916,26 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     private func lineBackground(_ kind: DiffLine.Kind) -> Color {
         switch kind {
-        case .added: return Color.green.opacity(0.13)
-        case .removed: return Color.red.opacity(0.13)
+        case .added: return Theme.diffAddBG
+        case .removed: return Theme.diffDelBG
         default: return .clear
         }
     }
 
     private func fullFileGutterColor(_ status: FullFileLine.ChangeStatus) -> Color {
         switch status {
-        case .added: return .green
-        case .modified: return .orange
-        case .deleted: return .red
+        case .added: return Theme.voteApproved
+        case .modified: return Theme.voteWaiting
+        case .deleted: return Theme.voteRejected
         case .unchanged: return .clear
         }
     }
 
     private func fullFileRowBackground(_ status: FullFileLine.ChangeStatus) -> Color {
         switch status {
-        case .added: return Color.green.opacity(0.10)
-        case .modified: return Color.orange.opacity(0.10)
-        case .deleted: return Color.red.opacity(0.10)
+        case .added: return Theme.diffAddBG
+        case .modified: return Theme.voteWaiting.opacity(0.10)
+        case .deleted: return Theme.diffDelBG
         case .unchanged: return .clear
         }
     }

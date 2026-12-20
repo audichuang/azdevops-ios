@@ -157,7 +157,7 @@ struct PRFilesWorkspaceView: View {
                 .font(.caption.weight(.semibold))
         }
         .buttonStyle(.bordered)
-        .tint(viewed ? .green : .secondary)
+        .tint(viewed ? Theme.voteApproved : .secondary)
         .controlSize(.small)
         .accessibilityLabel(viewed ? "已檢視，點擊取消" : "標記為已檢視")
         .help(viewed ? "已檢視" : "標記為已檢視")
@@ -301,7 +301,7 @@ private struct PRFullScreenDiffCover: View {
                                 systemImage: viewed ? "checkmark.circle.fill" : "circle"
                             )
                         }
-                        .tint(viewed ? .green : .secondary)
+                        .tint(viewed ? Theme.voteApproved : .secondary)
                     }
 
                     if let pos = navigator.positionLabel {
@@ -459,7 +459,7 @@ struct PRFileDiffScreen: View {
                         model.toggleViewed(change.displayPath)
                     } label: {
                         Image(systemName: viewed ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(viewed ? .green : .secondary)
+                            .foregroundStyle(viewed ? Theme.voteApproved : .secondary)
                     }
                     .accessibilityLabel(viewed ? "已檢視" : "標記已檢視")
                 }
@@ -592,7 +592,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
     private var olderComparisonBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "info.circle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.voteWaiting)
             Text("舊版本比較不顯示行內留言")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -607,7 +607,7 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color.orange.opacity(0.1))
+        .background(Theme.voteWaiting.opacity(0.1))
     }
 
     private var threadAdapter: DiffThreadAdapter? {
@@ -667,7 +667,7 @@ private struct PRFilesTreeHeader: View {
             HStack(spacing: 8) {
                 Label("已檢視 \(viewed) / \(total)", systemImage: viewed == total && total > 0 ? "checkmark.circle.fill" : "checklist")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(viewed == total && total > 0 ? .green : .secondary)
+                    .foregroundStyle(viewed == total && total > 0 ? Theme.voteApproved : .secondary)
                     .monospacedDigit()
 
                 Spacer(minLength: 4)
@@ -706,7 +706,7 @@ private struct PRFilesTreeHeader: View {
 
             if total > 0 {
                 ProgressView(value: Double(viewed), total: Double(total))
-                    .tint(viewed == total ? .green : .accentColor)
+                    .tint(viewed == total ? Theme.voteApproved : .accentColor)
             }
         }
         .padding(compactCardStyle ? 12 : 10)
@@ -740,7 +740,7 @@ private struct PRFolderRow: View {
                 Spacer(minLength: 4)
                 Text("\(viewedCount)/\(fileCount)")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(viewedCount == fileCount && fileCount > 0 ? Color.green : Color(.tertiaryLabel))
+                    .foregroundStyle(viewedCount == fileCount && fileCount > 0 ? Theme.voteApproved : Color(.tertiaryLabel))
             }
             .padding(.leading, CGFloat(depth) * 14 + 6)
             .padding(.trailing, 8)

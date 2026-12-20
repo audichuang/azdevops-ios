@@ -25,13 +25,13 @@ struct ProjectsScreen: View {
                     ForEach(session.projects) { project in
                         let shown = session.selectedProjectIds.isEmpty || session.selectedProjectIds.contains(project.id)
                         HStack(spacing: 10) {
-                            Image(systemName: "folder.fill").foregroundStyle(.blue)
+                            Image(systemName: "folder.fill").foregroundStyle(Theme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(project.name).font(.headline)
                                 if let d = project.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
-                            if shown { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("顯示中") }
+                            if shown { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.voteApproved).accessibilityLabel("顯示中") }
                         }
                         .tag(Selection.project(project))
                     }
@@ -111,8 +111,8 @@ struct ProjectDetailView: View {
                         Text((info?.description ?? project.description).flatMap { $0.isEmpty ? nil : $0 } ?? "沒有描述")
                             .foregroundStyle((info?.description ?? project.description)?.isEmpty == false ? .primary : .secondary)
                         FlowRow(spacing: 6) {
-                            if let v = info?.visibility { Pill(text: v == "public" ? "公開" : "私人", systemImage: v == "public" ? "globe" : "lock.fill", tint: .blue) }
-                            if let p = info?.processTemplate { Pill(text: p, systemImage: "gearshape", tint: .purple) }
+                            if let v = info?.visibility { Pill(text: v == "public" ? "公開" : "私人", systemImage: v == "public" ? "globe" : "lock.fill", tone: .info) }
+                            if let p = info?.processTemplate { Pill(text: p, systemImage: "gearshape", tone: .purple) }
                         }
                     }
                 }
@@ -143,7 +143,7 @@ struct ProjectDetailView: View {
                             if let b = repo.defaultBranch { Text(b.replacingOccurrences(of: "refs/heads/", with: "")).font(.caption.monospaced()).foregroundStyle(.secondary) }
                         }
                         Spacer()
-                        if repo.isDisabled == true { Pill(text: "已停用", tint: .orange) }
+                        if repo.isDisabled == true { Pill(text: "已停用", tone: .warning) }
                     }
                 }
             } else { ProgressView() }
@@ -157,7 +157,7 @@ struct ProjectDetailView: View {
                 ForEach(teams) { team in
                     NavigationLink(value: TeamRoute(project: project, team: team)) {
                         HStack {
-                            Image(systemName: "person.2.fill").foregroundStyle(.teal)
+                            Image(systemName: "person.2.fill").foregroundStyle(Theme.accent)
                             Text(team.name).font(.subheadline.weight(.medium))
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -182,7 +182,7 @@ struct ProjectDetailView: View {
                             Text("!\(pr.id) · \(pr.repository.name) · \(pr.creationDate.relative)").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 6)
-                        if pr.status != "active" { Pill(text: pr.status == "completed" ? "已完成" : "已放棄", tint: pr.status == "completed" ? .green : .secondary) }
+                        if pr.status != "active" { Pill(text: pr.status == "completed" ? "已完成" : "已放棄", tone: pr.status == "completed" ? .success : .neutral) }
                     }
                 }
             } else { ProgressView() }
@@ -239,7 +239,7 @@ struct TeamMembersView: View {
                                 if let e = member.identity.uniqueName { Text(e).font(.caption).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if member.isTeamAdmin == true { Pill(text: "管理員", tint: .orange) }
+                            if member.isTeamAdmin == true { Pill(text: "管理員", tone: .warning) }
                         }
                     }
                 }

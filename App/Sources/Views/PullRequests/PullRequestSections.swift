@@ -49,8 +49,8 @@ struct ChecksCard: View {
 
     @ViewBuilder private func icon(_ s: String?) -> some View {
         switch s {
-        case "approved": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case "rejected", "broken": Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case "approved": Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.checkPass)
+        case "rejected", "broken": Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.checkFail)
         case "running", "queued": ProgressView().controlSize(.small)
         default: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
         }
@@ -114,7 +114,7 @@ struct ThreadView: View {
                     ForEach([ThreadStatus.active, .pending, .fixed, .wontFix, .byDesign, .closed], id: \.self) { s in
                         Button(s.label) { Task { await onSetStatus(s) } }
                     }
-                } label: { Pill(text: thread.threadStatus.label, systemImage: thread.threadStatus.symbol, tint: thread.threadStatus.tint) }
+                } label: { Pill(text: thread.threadStatus.label, systemImage: thread.threadStatus.symbol, tone: thread.threadStatus.tone) }
             }
         }
         .padding(12)
@@ -127,7 +127,7 @@ extension ThreadStatus {
         switch self { case .active: "進行中"; case .pending: "待處理"; case .fixed: "已解決"; case .wontFix: "不修正"; case .byDesign: "設計如此"; case .closed: "已關閉"; case .unknown: "未知" }
     }
     var symbol: String { self == .active || self == .pending ? "bubble.left.fill" : "checkmark.bubble.fill" }
-    var tint: Color { self == .active || self == .pending ? .blue : .green }
+    var tone: Tone { self == .active || self == .pending ? .info : .success }
 }
 
 struct CompletePullRequestSheet: View {
@@ -145,7 +145,7 @@ struct CompletePullRequestSheet: View {
             Form {
                 if !model.blockingPolicies.isEmpty {
                     Section("尚未通過的必要檢查") {
-                        ForEach(model.blockingPolicies) { Label($0.configuration.type.displayName, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                        ForEach(model.blockingPolicies) { Label($0.configuration.type.displayName, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.voteWaiting) }
                     }
                 }
                 Section("合併方式") {

@@ -92,7 +92,7 @@ struct CodeScreen: View {
     private var list: some View {
         List {
             if let error = refreshError {
-                Text(error.localizedDescription).font(.footnote).foregroundStyle(.red)
+                Text(error.localizedDescription).font(.footnote).foregroundStyle(Theme.voteRejected)
             }
             ForEach(groups, id: \.0.id) { project, repos in
                 Section(project.name) {

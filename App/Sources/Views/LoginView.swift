@@ -41,7 +41,7 @@ struct LoginView: View {
 
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout).foregroundStyle(.red)
+                            .font(.callout).foregroundStyle(Theme.voteRejected)
                     }
 
                     Button {
@@ -87,7 +87,7 @@ struct OrganizationPicker: View {
                 }
             }
             .navigationTitle("選擇組織")
-            .overlay(alignment: .bottom) { if let error { Text(error).foregroundStyle(.red).padding() } }
+            .overlay(alignment: .bottom) { if let error { Text(error).foregroundStyle(Theme.voteRejected).padding() } }
         }
     }
 }

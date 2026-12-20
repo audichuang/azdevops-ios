@@ -30,12 +30,14 @@ struct WorkItemStyle {
     func typeColor(for typeName: String) -> Color {
         if let hex = typeInfo(for: typeName)?.color, let color = Color(hex: hex) { return color }
         switch typeName.lowercased() {
-        case "bug": return Color(red: 0.80, green: 0.16, blue: 0.24)
-        case "user story", "product backlog item": return Color(red: 0.0, green: 0.61, blue: 0.80)
-        case "feature": return .purple
-        case "epic": return .orange
-        case "task": return Color(red: 0.95, green: 0.72, blue: 0.07)
-        default: return .blue
+        case "bug": return Theme.witFallback["Bug"]!
+        case "user story", "product backlog item": return Theme.witFallback["User Story"]!
+        case "feature": return Theme.witFallback["Feature"]!
+        case "epic": return Theme.witFallback["Epic"]!
+        case "task": return Theme.witFallback["Task"]!
+        case "issue": return Theme.witFallback["Issue"]!
+        case "test case": return Theme.witFallback["Test Case"]!
+        default: return Theme.accent
         }
     }
 
@@ -58,9 +60,9 @@ struct WorkItemStyle {
         }
         switch stateName.lowercased() {
         case "new", "to do", "proposed": return .secondary
-        case "active", "doing", "in progress", "committed": return .blue
-        case "resolved", "in review": return .orange
-        case "closed", "done", "completed": return .green
+        case "active", "doing", "in progress", "committed": return Theme.accent
+        case "resolved", "in review": return Theme.voteWaiting
+        case "closed", "done", "completed": return Theme.voteApproved
         default: return .secondary
         }
     }

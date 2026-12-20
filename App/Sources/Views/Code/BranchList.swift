@@ -115,9 +115,9 @@ struct BranchList: View {
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
-                        if favorite { Image(systemName: "star.fill").foregroundStyle(.orange) }
+                        if favorite { Image(systemName: "star.fill").foregroundStyle(Theme.voteWaiting) }
                         Text(branch.shortName).font(.headline).lineLimit(2).truncationMode(.middle)
-                        if isDefault { Pill(text: "預設", tint: .blue).fixedSize() }
+                        if isDefault { Pill(text: "預設", tone: .info).fixedSize() }
                         if branch == browser.current { Image(systemName: "checkmark").foregroundStyle(.tint) }
                     }
                     if let stats {
@@ -209,7 +209,7 @@ struct CreateBranch: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onChange(of: name) { error = nil }
                     if !name.isEmpty, let issue = browser.branchNameIssue(name) {
-                        Text(issue).foregroundStyle(.red).font(.footnote)
+                        Text(issue).foregroundStyle(Theme.voteRejected).font(.footnote)
                     }
                 }
                 Section("起點") {
@@ -221,7 +221,7 @@ struct CreateBranch: View {
                     }
                     Text(commit).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(Theme.voteRejected) }
             }
             .navigationTitle("建立分支")
             .navigationBarTitleDisplayMode(.inline)

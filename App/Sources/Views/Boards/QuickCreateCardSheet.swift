@@ -28,7 +28,7 @@ struct QuickCreateCardSheet: View {
                 } footer: {
                     if let column, let state = column.stateMappings[type] { Text("建立後狀態為「\(state)」，放在「\(column.name)」欄。") }
                 }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.footnote) } }
+                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.voteRejected).font(.footnote) } }
             }
             .navigationTitle("新增卡片")
             .navigationBarTitleDisplayMode(.inline)

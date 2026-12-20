@@ -23,7 +23,7 @@ struct ChangeFileRow: View {
                 Button(action: onToggleViewed) {
                     Image(systemName: isViewed ? "checkmark.circle.fill" : "circle")
                         .font(.subheadline)
-                        .foregroundStyle(isViewed ? Color.green : Color(.tertiaryLabel))
+                        .foregroundStyle(isViewed ? Theme.voteApproved : Color(.tertiaryLabel))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isViewed ? "取消已檢視 \(change.fileName)" : "標記已檢視 \(change.fileName)")
@@ -115,9 +115,9 @@ struct ChangeFileRow: View {
     }
 
     private var badgeTint: Color {
-        if change.isAdd { return .green }
-        if change.isDelete { return .red }
-        if change.isRename { return .purple }
-        return .orange
+        if change.isAdd { return Theme.voteApproved }
+        if change.isDelete { return Theme.voteRejected }
+        if change.isRename { return Theme.prCompleted }
+        return Theme.voteWaiting
     }
 }

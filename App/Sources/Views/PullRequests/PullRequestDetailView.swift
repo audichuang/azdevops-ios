@@ -180,9 +180,9 @@ struct PullRequestDetailView: View {
             FlowRow {
                 statusPill
                 if pr.isDraft == true { Pill(text: "草稿", systemImage: "pencil") }
-                if pr.mergeStatus == "conflicts" { Pill(text: "合併衝突", systemImage: "exclamationmark.triangle.fill", tint: .orange) }
-                if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tint: .purple) }
-                ForEach(pr.labels ?? [], id: \.id) { Pill(text: $0.name, systemImage: "tag", tint: .indigo) }
+                if pr.mergeStatus == "conflicts" { Pill(text: "合併衝突", systemImage: "exclamationmark.triangle.fill", tone: .warning) }
+                if pr.autoCompleteSetBy != nil { Pill(text: "自動完成", systemImage: "bolt.fill", tone: .purple) }
+                ForEach(pr.labels ?? [], id: \.id) { Pill(text: $0.name, systemImage: "tag", tone: .info) }
             }
             HStack(spacing: 10) {
                 Avatar(identity: pr.createdBy, size: 30)
@@ -201,9 +201,9 @@ struct PullRequestDetailView: View {
 
     private var statusPill: some View {
         switch model.pr.status {
-        case "completed": Pill(text: "已完成", systemImage: "checkmark.circle.fill", tint: .green)
-        case "abandoned": Pill(text: "已放棄", systemImage: "xmark.circle.fill", tint: .secondary)
-        default: Pill(text: "進行中", systemImage: "circle.fill", tint: .blue)
+        case "completed": Pill(text: "已完成", systemImage: "checkmark.circle.fill", tone: .purple)
+        case "abandoned": Pill(text: "已放棄", systemImage: "xmark.circle.fill", tone: .neutral)
+        default: Pill(text: "進行中", systemImage: "circle.fill", tone: .info)
         }
     }
 

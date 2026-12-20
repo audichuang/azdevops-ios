@@ -197,7 +197,7 @@ struct CardDetailView: View {
             if !item.tags.isEmpty {
                 FlowRow(spacing: 6) {
                     ForEach(item.tags, id: \.self) { tag in
-                        Pill(text: tag, systemImage: "tag", tint: .indigo)
+                        Pill(text: tag, systemImage: "tag", tone: .info)
                     }
                 }
             }
@@ -272,11 +272,11 @@ struct CardDetailView: View {
                     metaRow("優先與點數") {
                         HStack(spacing: 6) {
                             if let p = model.priority {
-                                Pill(text: "P\(p)", tint: p == 1 ? .red : (p == 2 ? .orange : .secondary))
+                                Pill(text: "P\(p)", tone: p == 1 ? .danger : (p == 2 ? .warning : .neutral))
                             }
                             if let e = model.effort, e > 0 {
                                 let formatted = e.rounded() == e ? "\(Int(e)) 點" : String(format: "%.1f 點", e)
-                                Pill(text: formatted, tint: .secondary)
+                                Pill(text: formatted, tone: .neutral)
                             }
                         }
                     }
@@ -534,7 +534,7 @@ private struct MarkdownFieldEditorSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("這個欄位已被其他人更新，你的草稿已保留。", systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote.weight(.medium))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.voteWaiting)
                         if conflict.latestText != nil {
                             HStack(spacing: 12) {
                                 Button("檢視最新內容") { showLatestSheet = true }
@@ -546,7 +546,7 @@ private struct MarkdownFieldEditorSheet: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 12))
+                    .background(Theme.voteWaiting.opacity(0.12), in: .rect(cornerRadius: 12))
                 }
                 MarkdownEditor(text: $text)
             }
