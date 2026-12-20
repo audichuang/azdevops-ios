@@ -284,4 +284,14 @@ struct CodeBrowserTests {
             return
         }
     }
+
+    @Test func repoScreenNormalizedPathFiltersRootFolderOnlyForFilesSection() {
+        let rootOnly: [CodeRoute] = [.folder("/")]
+        let nested: [CodeRoute] = [.folder("/"), .folder("/Sources"), .folder("/Sources/App")]
+
+        #expect(RepoScreen.normalizedPath(rootOnly, for: .files).isEmpty)
+        #expect(RepoScreen.normalizedPath(nested, for: .files) == [.folder("/Sources"), .folder("/Sources/App")])
+        #expect(RepoScreen.normalizedPath(rootOnly, for: .branches) == [.folder("/")])
+        #expect(RepoScreen.normalizedPath(nested, for: .branches) == nested)
+    }
 }

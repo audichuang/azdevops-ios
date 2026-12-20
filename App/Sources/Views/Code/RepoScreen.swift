@@ -24,12 +24,17 @@ struct RepoScreen: View {
         return .loading
     }
 
+    static func normalizedPath(_ routes: [CodeRoute], for section: RepoSection) -> [CodeRoute] {
+        section == .files ? routes.filter { $0 != .folder("/") } : routes
+    }
+
     private var pathBinding: Binding<[CodeRoute]> {
         Binding(
             get: { codePath },
             set: { newValue in
-                codePath = newValue
-                navPath = NavigationPath(newValue)
+                let filtered = Self.normalizedPath(newValue, for: section)
+                codePath = filtered
+                navPath = NavigationPath(filtered)
             }
         )
     }
