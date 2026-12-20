@@ -2,6 +2,23 @@ import SwiftUI
 import WebKit
 import AzDevOpsKit
 
+/// Lightweight native Markdown fallback displayed while WKWebView cold-starts or loads `index.html`,
+/// preventing empty/blank comment cards inside lazy containers.
+enum RichTextFallback {
+    static func attributedString(for markdown: String) -> AttributedString {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return AttributedString() }
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible
+        )
+        if let parsed = try? AttributedString(markdown: trimmed, options: options) {
+            return parsed
+        }
+        return AttributedString(trimmed)
+    }
+}
+
 /// Renders Azure DevOps rich text (Markdown or legacy HTML) with the bundled renderer, sized to its content.
 struct RichTextView: View {
     enum Format { case markdown, html }
@@ -18,12 +35,34 @@ struct RichTextView: View {
     @State private var height: CGFloat = 0
     @State private var mentions: [String: String] = [:]
 
+    private var showsMarkdownFallback: Bool {
+        height == 0
+            && !showsLoading
+            && sourceLanguage == nil
+            && format == .markdown
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        RichTextWebView(payload: payload, height: $height, onLink: handle, onToggleTask: onToggleTask, fetch: fetch)
-            .frame(height: height == 0 ? 24 : height)
-            .overlay { if showsLoading && height == 0 { ProgressView() } }
-            .task(id: text) { if sourceLanguage == nil { mentions = await session.mentionNames(in: [text]) } }
-            .accessibilityElement(children: .contain)
+        ZStack(alignment: .topLeading) {
+            if showsMarkdownFallback {
+                Text(RichTextFallback.attributedString(for: text))
+                    .font(compact ? .subheadline : .body)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            RichTextWebView(payload: payload, height: $height, onLink: handle, onToggleTask: onToggleTask, fetch: fetch)
+                .frame(maxWidth: .infinity)
+                .frame(height: height == 0 ? 24 : height)
+                .opacity(showsMarkdownFallback ? 0.01 : 1)
+                .allowsHitTesting(!showsMarkdownFallback)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { if showsLoading && height == 0 && !showsMarkdownFallback { ProgressView() } }
+        .task(id: text) { if sourceLanguage == nil { mentions = await session.mentionNames(in: [text]) } }
+        .accessibilityElement(children: .contain)
     }
 
     private var payload: RichTextWebView.Payload {
@@ -52,6 +91,22 @@ struct RichTextView: View {
 
 extension Notification.Name { static let openAzureLink = Notification.Name("openAzureLink") }
 
+/// WKWebView subclass that reports layout width changes so content height is always re-measured
+/// accurately when inside lazy stacks, split views, or resizable containers.
+final class SizingWebView: WKWebView {
+    var onWidthChange: ((CGFloat) -> Void)?
+    private var lastReportedWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width
+        if w > 1, abs(w - lastReportedWidth) > 0.5 {
+            lastReportedWidth = w
+            onWidthChange?(w)
+        }
+    }
+}
+
 struct RichTextWebView: UIViewRepresentable {
     struct Payload: Encodable, Equatable { let text: String; let format: String; let organization: String; let mentions: [String: String]; let compact: Bool; let sourceLanguage: String?; let editableTasks: Bool }
     let payload: Payload
@@ -62,32 +117,36 @@ struct RichTextWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> WKWebView {
+    func makeUIView(context: Context) -> SizingWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(context.coordinator.images, forURLScheme: "azimg")
         for name in ["height", "link", "task"] { config.userContentController.add(context.coordinator, name: name) }
         config.dataDetectorTypes = []
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = SizingWebView(frame: .zero, configuration: config)
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.navigationDelegate = context.coordinator
+        web.onWidthChange = { [weak coordinator = context.coordinator, weak web] _ in
+            guard let coordinator, let web else { return }
+            coordinator.remeasure(in: web)
+        }
         #if DEBUG
         web.isInspectable = true
         #endif
-        let dir = Bundle.main.url(forResource: "Renderer", withExtension: nil)!
-        web.loadFileURL(dir.appending(path: "index.html"), allowingReadAccessTo: dir)
+        context.coordinator.loadRenderer(in: web)
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {
+    func updateUIView(_ web: SizingWebView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.render(payload, in: web)
     }
 
-    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+    static func dismantleUIView(_ web: SizingWebView, coordinator: Coordinator) {
+        web.onWidthChange = nil
         for name in ["height", "link", "task"] { web.configuration.userContentController.removeScriptMessageHandler(forName: name) }
     }
 
@@ -99,15 +158,42 @@ struct RichTextWebView: UIViewRepresentable {
 
         init(_ parent: RichTextWebView) { self.parent = parent; images = AuthImageHandler(fetch: parent.fetch) }
 
+        func loadRenderer(in web: WKWebView) {
+            loaded = false
+            rendered = nil
+            let dir = Bundle.main.url(forResource: "Renderer", withExtension: nil)!
+            web.loadFileURL(dir.appending(path: "index.html"), allowingReadAccessTo: dir)
+        }
+
         func render(_ payload: Payload, in web: WKWebView) {
-            guard loaded, payload != rendered, let json = try? JSONEncoder().encode(payload) else { return }
+            guard loaded else { return }
+            if payload == rendered {
+                if parent.height == 0 {
+                    remeasure(in: web)
+                }
+                return
+            }
+            guard let json = try? JSONEncoder().encode(payload) else { return }
             rendered = payload
             web.evaluateJavaScript("AzRender.render(" + String(decoding: json, as: UTF8.self) + ")")
+        }
+
+        func remeasure(in web: WKWebView) {
+            guard loaded else { return }
+            if rendered == nil {
+                render(parent.payload, in: web)
+            } else {
+                web.evaluateJavaScript("window.AzRender && window.AzRender.measure && window.AzRender.measure()")
+            }
         }
 
         func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
             render(parent.payload, in: web)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
+            loadRenderer(in: web)
         }
 
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -118,7 +204,9 @@ struct RichTextWebView: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             switch message.name {
             case "height":
-                if let h = message.body as? Double, abs(CGFloat(h) - parent.height) > 0.5 { parent.height = max(CGFloat(h), 1) }
+                if let h = message.body as? Double, h > 0, abs(CGFloat(h) - parent.height) > 0.5 {
+                    parent.height = max(CGFloat(h), 1)
+                }
             case "link":
                 if let s = message.body as? String, let url = URL(string: s) { parent.onLink(url) }
             case "task":

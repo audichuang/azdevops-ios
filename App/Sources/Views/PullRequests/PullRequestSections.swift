@@ -103,6 +103,7 @@ struct ThreadView: View {
                         }
                         RichTextView(text: c.content ?? "", compact: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.leading, (c.parentCommentId ?? 0) > 0 ? 24 : 0)
             }

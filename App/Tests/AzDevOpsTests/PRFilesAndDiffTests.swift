@@ -173,4 +173,47 @@ struct PRFilesAndDiffTests {
         #expect(defaults.diffMode == nil)
         #expect(defaults.fullScreen == false)
     }
+
+    @Test func commitDiffBlobResolverHandlesAddDeleteEditAndRename() throws {
+        let zero = String(repeating: "0", count: 40)
+
+        let added = try decodeChange(#"{"changeType":"add","item":{"path":"/Sources/New.swift","objectId":"aaa111","originalObjectId":""}}"#)
+        let addPair = CommitDiffBlobResolver.blobIds(for: added)
+        #expect(addPair.old == nil)
+        #expect(addPair.new == "aaa111")
+
+        let deleted = try decodeChange(#"{"changeType":"delete","item":{"path":"/Sources/Old.swift","objectId":"","originalObjectId":"bbb222"}}"#)
+        let delPair = CommitDiffBlobResolver.blobIds(for: deleted)
+        #expect(delPair.old == "bbb222")
+        #expect(delPair.new == nil)
+
+        let deletedWithZero = try decodeChange("{\"changeType\":\"delete\",\"item\":{\"path\":\"/Sources/Old2.swift\",\"objectId\":\"\(zero)\",\"originalObjectId\":\"bbb333\"}}")
+        let delZeroPair = CommitDiffBlobResolver.blobIds(for: deletedWithZero)
+        #expect(delZeroPair.old == "bbb333")
+        #expect(delZeroPair.new == nil)
+
+        let edited = try decodeChange(#"{"changeType":"edit","item":{"path":"/Sources/App.swift","objectId":"ccc444","originalObjectId":"ccc333"}}"#)
+        let editPair = CommitDiffBlobResolver.blobIds(for: edited)
+        #expect(editPair.old == "ccc333")
+        #expect(editPair.new == "ccc444")
+
+        let editRename = try decodeChange(#"{"changeType":"edit, rename","sourceServerItem":"/src/Utils.swift","item":{"path":"/src/Support/StringHelpers.swift","objectId":"ddd222","originalObjectId":"ddd111"}}"#)
+        let editRenamePair = CommitDiffBlobResolver.blobIds(for: editRename)
+        #expect(editRenamePair.old == "ddd111")
+        #expect(editRenamePair.new == "ddd222")
+
+        let pureRenameNoOrigId = try decodeChange(#"{"changeType":"rename","sourceServerItem":"/OldName.swift","item":{"path":"/NewName.swift","objectId":"eee111"}}"#)
+        let pureRenamePair = CommitDiffBlobResolver.blobIds(for: pureRenameNoOrigId)
+        #expect(pureRenamePair.old == "eee111")
+        #expect(pureRenamePair.new == "eee111")
+    }
+
+    @Test func richTextFallbackPreservesInlineMarkdownText() {
+        let rendered = RichTextFallback.attributedString(for: "Nice improvement raising `maxWordHighlightLength` to **500**!")
+        let plain = String(rendered.characters)
+        #expect(plain.contains("Nice improvement raising"))
+        #expect(plain.contains("maxWordHighlightLength"))
+        #expect(plain.contains("500"))
+        #expect(RichTextFallback.attributedString(for: "   \n ").characters.isEmpty)
+    }
 }

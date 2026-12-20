@@ -232,9 +232,11 @@ window.AzRender = {
     }
     document.body.classList.toggle('compact', !!opts.compact);
     reportHeight();
+    requestAnimationFrame(reportHeight);
     renderMermaid(el);
     return true;
   },
+  measure() { reportHeight(); },
   // Exposed for unit tests: the HTML before DOM rewriting.
   toHTML(text) { return md.render(preprocess(text)); }
 };
@@ -249,4 +251,7 @@ document.addEventListener('click', e => {
   e.preventDefault();
   post('link', a.href);
 });
-new ResizeObserver(reportHeight).observe(document.documentElement);
+const ro = new ResizeObserver(reportHeight);
+ro.observe(document.documentElement);
+const contentEl = document.getElementById('content');
+if (contentEl) ro.observe(contentEl);
