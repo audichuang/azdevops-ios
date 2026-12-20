@@ -162,13 +162,17 @@ struct SprintsSidebar: View {
         .refreshable { await loadIterations() }
         .task(id: session.projects.count) { if project == nil { project = session.visibleProjects.first } }
         .task(id: project?.id) { await loadTeams() }
+        .onChange(of: team?.id) { oldId, newId in
+            if oldId != newId { model.clearSprintSelection() }
+        }
         .task(id: team?.id) { await loadIterations() }
     }
 
     private func loadTeams() async {
         guard let client = session.client, let project else { return }
-        team = nil; teams = []; model.selectedSprint = nil
+        team = nil; teams = []; model.clearSprintSelection()
         let list = ((try? await client.teams(project: project.id)) ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard !Task.isCancelled else { return }
         teams = list
         team = list.first { $0.id == project.defaultTeam?.id } ?? list.first
         if list.isEmpty { iterations = .loaded([]) }
@@ -176,17 +180,22 @@ struct SprintsSidebar: View {
 
     private func loadIterations() async {
         guard let client = session.client, let project, let team else { return }
+        if model.sprintContext?.team.id != team.id {
+            model.clearSprintSelection()
+        }
         iterations = .loading
         do {
             let list = try await client.teamIterations(project: project.id, team: team.id)
+            guard !Task.isCancelled else { return }
             iterations = .loaded(list)
-            model.sprintContext = SprintContext(project: project, team: team)
+            model.updateSprintContext(project: project, team: team)
             if ProcessInfo.processInfo.arguments.contains("-openSprint"), model.selectedSprint == nil { model.selectedSprint = list.first { $0.frame == .current } }
         } catch { if !(error is CancellationError) { iterations = .failed(error) } }
     }
 }
 
 struct SprintContext: Hashable { let project: Project; let team: Team }
+struct SprintDetailKey: Hashable { let teamId: String; let sprintId: String }
 
 private let sprintDateFormat = Date.FormatStyle().month(.abbreviated).day()
 
@@ -245,7 +254,10 @@ struct SprintDetailView: View {
         .navigationTitle(iteration.name)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: SprintDetailKey(teamId: context.team.id, sprintId: iteration.id)) {
+            items = .loading
+            await load()
+        }
     }
 
     private var header: some View {
@@ -288,7 +300,9 @@ struct SprintDetailView: View {
         guard let client = session.client else { return }
         do {
             let list = try await client.iterationWorkItems(project: context.project.id, team: context.team.id, iteration: iteration)
-            style = await StyleCache.style(client, project: context.project.name)
+            let loadedStyle = await StyleCache.style(client, project: context.project.name)
+            guard !Task.isCancelled else { return }
+            style = loadedStyle
             items = .loaded(list)
         } catch { if !(error is CancellationError) { items = .failed(error) } }
     }

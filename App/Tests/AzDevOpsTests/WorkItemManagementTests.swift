@@ -339,6 +339,31 @@ private extension WorkItemTypeInfo {
         #expect(lines.contains("狀態：New → Active") && lines.contains("負責人：Ann") && lines.contains("標籤：x → （清空）") && lines.contains("新增連結"))
         #expect(lines.count == 4)
     }
+
+    @MainActor
+    @Test func switchingTeamClearsSelectedSprintAndDetailKeyIncludesTeamId() throws {
+        let project = try JSONDecoder().decode(Project.self, from: Data(#"{"id":"p1","name":"P"}"#.utf8))
+        let teamA = try JSONDecoder().decode(Team.self, from: Data(#"{"id":"tA","name":"Team A"}"#.utf8))
+        let teamB = try JSONDecoder().decode(Team.self, from: Data(#"{"id":"tB","name":"Team B"}"#.utf8))
+        let sprint = try JSONDecoder().decode(TeamIteration.self, from: Data(#"{"id":"iter-1","name":"Sprint 1","path":"P\\Sprint 1","attributes":{"timeFrame":"current"}}"#.utf8))
+
+        let model = WorkItemsModel()
+        model.updateSprintContext(project: project, team: teamA)
+        model.selectedSprint = sprint
+        // Refreshing the same team preserves the selected sprint.
+        model.updateSprintContext(project: project, team: teamA)
+        #expect(model.selectedSprint?.id == "iter-1")
+
+        // Switching team within the same project clears selectedSprint.
+        model.updateSprintContext(project: project, team: teamB)
+        #expect(model.selectedSprint == nil)
+        #expect(model.sprintContext?.team.id == "tB")
+
+        // Detail keys for the same iteration under different teams must be distinct.
+        let keyA = SprintDetailKey(teamId: teamA.id, sprintId: sprint.id)
+        let keyB = SprintDetailKey(teamId: teamB.id, sprintId: sprint.id)
+        #expect(keyA != keyB)
+    }
 }
 
 @MainActor @Suite struct BoardManagementTests {

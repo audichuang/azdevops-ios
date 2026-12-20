@@ -54,6 +54,19 @@ final class WorkItemsModel {
         if selected?.id == updated.id { selected = updated }
     }
 
+    func clearSprintSelection() {
+        selectedSprint = nil
+        sprintContext = nil
+    }
+
+    func updateSprintContext(project: Project, team: Team) {
+        let next = SprintContext(project: project, team: team)
+        if sprintContext != next {
+            selectedSprint = nil
+            sprintContext = next
+        }
+    }
+
     /// Screenshot hooks: -wiMode, -wiScope, -openWorkItem, -newWorkItem.
     private func handleLaunchArguments(_ client: AzureClient, items: [WorkItem]) async {
         guard !launchHandled else { return }
@@ -100,6 +113,7 @@ struct WorkItemsScreen: View {
         .task(id: LoadKey(scope: model.scope, projects: session.visibleProjects.map(\.name), org: session.organization)) { await reload() }
         .onChange(of: model.selected?.id) { _, _ in path = NavigationPath() }
         .onChange(of: model.selectedSprint?.id) { _, _ in path = NavigationPath() }
+        .onChange(of: model.sprintContext?.team.id) { _, _ in path = NavigationPath() }
     }
 
     private struct LoadKey: Equatable { let scope: WorkItemScope; let projects: [String]; let org: String? }
@@ -181,7 +195,9 @@ struct WorkItemsScreen: View {
     @ViewBuilder private var detailRoot: some View {
         switch model.mode {
         case .sprints:
-            if let sprint = model.selectedSprint, let ctx = model.sprintContext { SprintDetailView(iteration: sprint, context: ctx).id(sprint.id) }
+            if let sprint = model.selectedSprint, let ctx = model.sprintContext {
+                SprintDetailView(iteration: sprint, context: ctx).id(SprintDetailKey(teamId: ctx.team.id, sprintId: sprint.id))
+            }
             else { ContentUnavailableView("選一個衝刺", systemImage: "calendar.badge.clock") }
         default:
             if let item = model.selected {
