@@ -119,4 +119,38 @@ private func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) thr
         #expect(paths.contains("/multilineFieldsFormat/System.Description") && paths.contains("/fields/System.Description"))
         #expect(!paths.contains("/fields/System.Tags"), "empty values are dropped")
     }
+
+    @Test func workItemUpdatesPagesWithSkipAndSortsById() async throws {
+        final class PagedTransport: Transport, @unchecked Sendable {
+            nonisolated(unsafe) var skips: [String?] = []
+            nonisolated(unsafe) var tops: [String?] = []
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = try #require(request.url)
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let skip = items.first { $0.name == "$skip" }?.value
+                let top = items.first { $0.name == "$top" }?.value
+                skips.append(skip)
+                tops.append(top)
+                let skipInt = skip.flatMap(Int.init) ?? 0
+                let rows: [[String: Any]]
+                if skipInt == 0 {
+                    // Return a full page of 200 updates in reverse order to verify sorting as well.
+                    rows = (1...200).reversed().map { ["id": $0, "rev": $0] }
+                } else if skipInt == 200 {
+                    rows = [["id": 203, "rev": 203], ["id": 201, "rev": 201], ["id": 202, "rev": 202]]
+                } else {
+                    rows = []
+                }
+                let data = try JSONSerialization.data(withJSONObject: ["value": rows])
+                return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let transport = PagedTransport()
+        let client = AzureClient(organization: "o", token: "t", transport: transport)
+        let updates = try await client.workItemUpdates(42)
+        #expect(transport.tops == ["200", "200"])
+        #expect(transport.skips == ["0", "200"])
+        #expect(updates.count == 203)
+        #expect(updates.map(\.id) == Array(1...203))
+    }
 }

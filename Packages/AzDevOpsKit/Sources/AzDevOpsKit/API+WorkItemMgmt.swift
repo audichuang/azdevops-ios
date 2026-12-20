@@ -120,7 +120,18 @@ extension AzureClient {
     // MARK: Item detail
 
     public func workItemUpdates(_ id: Int) async throws -> [WorkItemUpdate] {
-        try await get(url(base, "_apis/wit/workItems/\(id)/updates", ["$top": "200"]), as: ValueList<WorkItemUpdate>.self).value
+        var all: [WorkItemUpdate] = []
+        var skip = 0
+        let pageSize = 200
+        while true {
+            let page = try await get(
+                url(base, "_apis/wit/workItems/\(id)/updates", ["$top": String(pageSize), "$skip": String(skip)]),
+                as: ValueList<WorkItemUpdate>.self
+            ).value
+            all += page
+            if page.count < pageSize { return all.sorted { $0.id < $1.id } }
+            skip += page.count
+        }
     }
 
     /// Titles for parent, child and related items shown as link rows.
