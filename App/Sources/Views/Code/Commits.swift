@@ -64,6 +64,8 @@ struct CommitDetail: View {
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
     @State private var showFileList = true
     @State private var isFullScreen = false
+    @State private var scrollAnchors: [String: DiffScrollAnchor] = [:]
+    @State private var fullScreenExitCount = 0
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
@@ -155,7 +157,13 @@ struct CommitDetail: View {
                         CommitDiffPane(
                             browser: browser,
                             change: activeChange,
-                            diffMode: $diffMode
+                            diffMode: $diffMode,
+                            scrollAnchor: Binding(
+                                get: { scrollAnchors[activeChange.displayPath] },
+                                set: { scrollAnchors[activeChange.displayPath] = $0 }
+                            ),
+                            isAnchorTrackingEnabled: !isFullScreen,
+                            anchorRestoreTrigger: fullScreenExitCount
                         ) {
                             HStack(spacing: 4) {
                                 Button {
@@ -195,14 +203,17 @@ struct CommitDetail: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .fullScreenCover(isPresented: $isFullScreen) {
+        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+            fullScreenExitCount += 1
+        }) {
             CommitFullScreenDiffCover(
                 browser: browser,
                 commitId: id,
                 changes: changes,
                 selectedChange: $selectedChange,
                 diffMode: $diffMode,
-                isPresented: $isFullScreen
+                isPresented: $isFullScreen,
+                scrollAnchors: $scrollAnchors
             )
         }
     }
@@ -374,6 +385,7 @@ private struct CommitFullScreenDiffCover: View {
     @Binding var selectedChange: ChangeEntry?
     @Binding var diffMode: DiffDisplayMode
     @Binding var isPresented: Bool
+    @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     private var activeChange: ChangeEntry? {
         selectedChange.flatMap { sel in changes.first { $0 == sel } } ?? changes.first
@@ -391,6 +403,10 @@ private struct CommitFullScreenDiffCover: View {
                         browser: browser,
                         change: activeChange,
                         diffMode: $diffMode,
+                        scrollAnchor: Binding(
+                            get: { scrollAnchors[activeChange.displayPath] },
+                            set: { scrollAnchors[activeChange.displayPath] = $0 }
+                        ),
                         showHeaderBar: true,
                         showModePickerInHeader: false
                     )

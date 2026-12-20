@@ -112,6 +112,154 @@ enum DiffLineWidthEstimator {
     }
 }
 
+/// Stable line-number anchor preserved across diff mode switches and full-screen cover transitions.
+struct DiffScrollAnchor: Equatable, Hashable, Sendable {
+    let newLine: Int?
+    let oldLine: Int?
+
+    var primaryLine: Int? { newLine ?? oldLine }
+}
+
+/// Pure resolver mapping a `DiffScrollAnchor` to target row IDs and gaps to expand in each display mode.
+enum DiffAnchorResolver {
+    struct InlineResolution: Equatable, Sendable {
+        let itemId: Int
+        let gapToExpand: Int?
+        let resolvedLine: Int?
+        let isApproximate: Bool
+    }
+
+    struct SplitResolution: Equatable, Sendable {
+        let rowId: Int
+        let gapToExpand: Int?
+        let resolvedLine: Int?
+        let isApproximate: Bool
+    }
+
+    struct FullResolution: Equatable, Sendable {
+        let lineNumber: Int
+        let isApproximate: Bool
+    }
+
+    static func resolveInline(
+        anchor: DiffScrollAnchor,
+        in doc: DiffDocument,
+        expandAll: Bool,
+        expandedGapIds: Set<Int>
+    ) -> InlineResolution? {
+        guard !doc.rawLines.isEmpty else { return nil }
+        let matchedIndex: Int?
+        if let n = anchor.newLine {
+            matchedIndex = doc.rawLines.firstIndex { $0.newNumber == n }
+        } else if let o = anchor.oldLine {
+            matchedIndex = doc.rawLines.firstIndex { $0.oldNumber == o }
+        } else {
+            matchedIndex = nil
+        }
+
+        let targetIdx: Int
+        let approx: Bool
+        if let matchedIndex {
+            targetIdx = matchedIndex
+            approx = false
+        } else if let wanted = anchor.primaryLine {
+            let best = doc.rawLines.enumerated().min { a, b in
+                let da = abs((a.element.newNumber ?? a.element.oldNumber ?? 0) - wanted)
+                let db = abs((b.element.newNumber ?? b.element.oldNumber ?? 0) - wanted)
+                return da < db
+            }
+            guard let best else { return nil }
+            targetIdx = best.offset
+            approx = true
+        } else {
+            return nil
+        }
+
+        let line = doc.rawLines[targetIdx]
+        var gapId: Int? = nil
+        if !expandAll {
+            for item in doc.inlineItems(context: 3, expandAll: false, expandedGapIds: expandedGapIds) {
+                if case let .gap(gap) = item, targetIdx >= gap.startIndex && targetIdx < gap.endIndex {
+                    gapId = gap.id
+                    break
+                }
+            }
+        }
+        return InlineResolution(
+            itemId: line.id,
+            gapToExpand: gapId,
+            resolvedLine: line.newNumber ?? line.oldNumber,
+            isApproximate: approx
+        )
+    }
+
+    static func resolveSplit(
+        anchor: DiffScrollAnchor,
+        in doc: DiffDocument,
+        expandAll: Bool,
+        expandedGapIds: Set<Int>
+    ) -> SplitResolution? {
+        guard !doc.splitRows.isEmpty else { return nil }
+        let matchedIndex: Int?
+        if let n = anchor.newLine {
+            matchedIndex = doc.splitRows.firstIndex { $0.right?.newNumber == n }
+        } else if let o = anchor.oldLine {
+            matchedIndex = doc.splitRows.firstIndex { $0.left?.oldNumber == o }
+        } else {
+            matchedIndex = nil
+        }
+
+        let targetIdx: Int
+        let approx: Bool
+        if let matchedIndex {
+            targetIdx = matchedIndex
+            approx = false
+        } else if let wanted = anchor.primaryLine {
+            let best = doc.splitRows.enumerated().min { a, b in
+                let na = a.element.right?.newNumber ?? a.element.left?.oldNumber ?? 0
+                let nb = b.element.right?.newNumber ?? b.element.left?.oldNumber ?? 0
+                return abs(na - wanted) < abs(nb - wanted)
+            }
+            guard let best else { return nil }
+            targetIdx = best.offset
+            approx = true
+        } else {
+            return nil
+        }
+
+        let row = doc.splitRows[targetIdx]
+        var gapId: Int? = nil
+        if !expandAll {
+            for item in doc.splitItems(context: 3, expandAll: false, expandedGapIds: expandedGapIds) {
+                if case let .gap(gap) = item, targetIdx >= gap.startIndex && targetIdx < gap.endIndex {
+                    gapId = gap.id
+                    break
+                }
+            }
+        }
+        return SplitResolution(
+            rowId: row.id,
+            gapToExpand: gapId,
+            resolvedLine: row.right?.newNumber ?? row.left?.oldNumber,
+            isApproximate: approx
+        )
+    }
+
+    static func resolveFull(anchor: DiffScrollAnchor, in doc: DiffDocument) -> FullResolution? {
+        guard !doc.fullFileLines.isEmpty else { return nil }
+        if doc.isDeletedFilePreview {
+            if let o = anchor.oldLine, doc.fullFileLines.contains(where: { $0.lineNumber == o }) {
+                return FullResolution(lineNumber: o, isApproximate: false)
+            }
+        } else if let n = anchor.newLine, doc.fullFileLines.contains(where: { $0.lineNumber == n }) {
+            return FullResolution(lineNumber: n, isApproximate: false)
+        }
+        let wanted = anchor.newLine ?? anchor.oldLine ?? 1
+        let clamped = min(max(wanted, doc.fullFileLines.first!.lineNumber), doc.fullFileLines.last!.lineNumber)
+        return FullResolution(lineNumber: clamped, isApproximate: true)
+    }
+}
+
 /// Shared multi-mode diff viewer used by PR file reviews and commit diffs.
 /// Supports inline (unified), side-by-side (aligned with word-level highlights), and full-file modes.
 struct DiffViewer<HeaderTrailing: View>: View {
@@ -122,6 +270,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
     var originalPath: String? = nil
     var threadAdapter: DiffThreadAdapter? = nil
     @Binding var mode: DiffDisplayMode
+    @Binding var scrollAnchor: DiffScrollAnchor?
+    var isAnchorTrackingEnabled: Bool = true
+    var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
@@ -136,6 +287,8 @@ struct DiffViewer<HeaderTrailing: View>: View {
     @AppStorage("diff.wordWrap") private var wordWrap = false
     @State private var inlineMaxCodeWidth: CGFloat = 0
     @State private var fullMaxCodeWidth: CGFloat = 0
+    @State private var isRestoringScroll = false
+    @State private var anchorNotice: String?
 
     init(
         original: String,
@@ -145,6 +298,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
         originalPath: String? = nil,
         threadAdapter: DiffThreadAdapter? = nil,
         mode: Binding<DiffDisplayMode>,
+        scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil),
+        isAnchorTrackingEnabled: Bool = true,
+        anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true,
         @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing
@@ -156,6 +312,9 @@ struct DiffViewer<HeaderTrailing: View>: View {
         self.originalPath = originalPath
         self.threadAdapter = threadAdapter
         self._mode = mode
+        self._scrollAnchor = scrollAnchor
+        self.isAnchorTrackingEnabled = isAnchorTrackingEnabled
+        self.anchorRestoreTrigger = anchorRestoreTrigger
         self.showHeaderBar = showHeaderBar
         self.showModePickerInHeader = showModePickerInHeader
         self.headerTrailing = headerTrailing
@@ -251,8 +410,25 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
             diffContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if let anchorNotice {
+                        Text(anchorNotice)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.regularMaterial, in: .capsule)
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                            .padding(.bottom, 12)
+                            .transition(.opacity)
+                    }
+                }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+        .task(id: anchorNotice) {
+            guard anchorNotice != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { withAnimation { anchorNotice = nil } }
+        }
         .task(id: computeKey) {
             let oldText = original
             let newText = modified
@@ -491,6 +667,12 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
     // MARK: - Mode 1: Inline (Unified)
 
+    private struct RestoreKey: Equatable {
+        let mode: DiffDisplayMode
+        let docReady: Bool
+        let trigger: Int
+    }
+
     @ViewBuilder
     private func inlineDiffView(_ doc: DiffDocument) -> some View {
         let autoExpanded = autoExpandedInlineGapIds(doc)
@@ -503,29 +685,86 @@ struct DiffViewer<HeaderTrailing: View>: View {
             unchangedContentBanner(doc)
         } else {
             let contentWidth = inlineContentWidth
-            ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    fileHeaderThreads
-                    ForEach(items) { item in
-                        switch item {
-                        case let .gap(gap):
-                            gapRow(gap, width: contentWidth) {
-                                withAnimation(.snappy(duration: 0.2)) {
-                                    _ = expandedGapIds.insert(gap.id)
+            ScrollViewReader { proxy in
+                ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        fileHeaderThreads
+                        ForEach(items) { item in
+                            switch item {
+                            case let .gap(gap):
+                                gapRow(gap, width: contentWidth) {
+                                    withAnimation(.snappy(duration: 0.2)) {
+                                        _ = expandedGapIds.insert(gap.id)
+                                    }
                                 }
-                            }
-                        case let .line(line, segments):
-                            inlineLineRow(line, segments: segments, contentWidth: contentWidth)
-                            let lineThreads = threadsForInlineLine(line)
-                            ForEach(lineThreads) { thread in
-                                inlineThreadCard(thread)
+                                .id(item.id)
+                            case let .line(line, segments):
+                                inlineLineRow(line, segments: segments, contentWidth: contentWidth)
+                                    .id(item.id)
+                                let lineThreads = threadsForInlineLine(line)
+                                ForEach(lineThreads) { thread in
+                                    inlineThreadCard(thread)
+                                }
                             }
                         }
                     }
+                    .scrollTargetLayout()
+                    .frame(width: contentWidth, alignment: .leading)
+                    .font(.system(size: codeFontSize, design: .monospaced))
                 }
-                .frame(width: contentWidth, alignment: .leading)
-                .font(.system(size: codeFontSize, design: .monospaced))
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIds in
+                    guard isAnchorTrackingEnabled, !isRestoringScroll, !visibleIds.isEmpty else { return }
+                    let visibleSet = Set(visibleIds)
+                    for item in items where visibleSet.contains(item.id) {
+                        switch item {
+                        case let .line(line, _):
+                            let next = DiffScrollAnchor(newLine: line.newNumber, oldLine: line.oldNumber)
+                            if scrollAnchor != next { scrollAnchor = next }
+                            return
+                        case let .gap(gap):
+                            if gap.startIndex < doc.rawLines.count {
+                                let line = doc.rawLines[gap.startIndex]
+                                let next = DiffScrollAnchor(newLine: line.newNumber, oldLine: line.oldNumber)
+                                if scrollAnchor != next { scrollAnchor = next }
+                            }
+                            return
+                        }
+                    }
+                }
+                .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                    await restoreInlineScroll(doc: doc, proxy: proxy)
+                }
             }
+        }
+    }
+
+    private func restoreInlineScroll(doc: DiffDocument, proxy: ScrollViewProxy) async {
+        guard let anchor = scrollAnchor, anchor.primaryLine != nil else { return }
+        let autoExpanded = autoExpandedInlineGapIds(doc)
+        guard let resolved = DiffAnchorResolver.resolveInline(
+            anchor: anchor,
+            in: doc,
+            expandAll: expandAllUnchanged,
+            expandedGapIds: expandedGapIds.union(autoExpanded)
+        ) else { return }
+
+        isRestoringScroll = true
+        defer {
+            Task {
+                try? await Task.sleep(for: .milliseconds(140))
+                isRestoringScroll = false
+            }
+        }
+        if let gapId = resolved.gapToExpand {
+            expandedGapIds.insert(gapId)
+            try? await Task.sleep(for: .milliseconds(60))
+        } else {
+            await Task.yield()
+        }
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo(resolved.itemId, anchor: .top)
+        if resolved.isApproximate, let line = resolved.resolvedLine {
+            withAnimation { anchorNotice = "已定位至最接近的第 \(line) 行" }
         }
     }
 
@@ -591,7 +830,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
     private func buildSplitSections(from items: [SplitDiffItem]) -> [SplitSection] {
         var sections: [SplitSection] = []
         var buffer: [SplitDiffRow] = []
-        let maxChunkRows = 100
+        let maxChunkRows = 16
 
         func flushBuffer() {
             guard !buffer.isEmpty else { return }
@@ -670,27 +909,89 @@ struct DiffViewer<HeaderTrailing: View>: View {
 
                 Divider()
 
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        fileHeaderThreads
-                        ForEach(sections) { section in
-                            switch section {
-                            case let .gap(gap):
-                                gapRow(gap, width: effectiveViewportWidth) {
-                                    withAnimation(.snappy(duration: 0.2)) {
-                                        _ = expandedGapIds.insert(gap.id)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            fileHeaderThreads
+                            ForEach(sections) { section in
+                                switch section {
+                                case let .gap(gap):
+                                    gapRow(gap, width: effectiveViewportWidth) {
+                                        withAnimation(.snappy(duration: 0.2)) {
+                                            _ = expandedGapIds.insert(gap.id)
+                                        }
                                     }
+                                    .id(section.id)
+                                case let .thread(thread, isLeftOnly):
+                                    splitThreadRow(thread, isLeftOnly: isLeftOnly, halfWidth: halfWidth)
+                                        .id(section.id)
+                                case let .block(_, rows):
+                                    splitBlockView(rows: rows, halfWidth: halfWidth)
+                                        .id(section.id)
                                 }
-                            case let .thread(thread, isLeftOnly):
-                                splitThreadRow(thread, isLeftOnly: isLeftOnly, halfWidth: halfWidth)
+                            }
+                        }
+                        .scrollTargetLayout()
+                        .font(.system(size: codeFontSize, design: .monospaced))
+                    }
+                    .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visibleIds in
+                        guard isAnchorTrackingEnabled, !isRestoringScroll, !visibleIds.isEmpty else { return }
+                        let visibleSet = Set(visibleIds)
+                        for section in sections where visibleSet.contains(section.id) {
+                            switch section {
                             case let .block(_, rows):
-                                splitBlockView(rows: rows, halfWidth: halfWidth)
+                                if let first = rows.first {
+                                    let next = DiffScrollAnchor(newLine: first.right?.newNumber, oldLine: first.left?.oldNumber)
+                                    if scrollAnchor != next { scrollAnchor = next }
+                                }
+                                return
+                            case let .gap(gap):
+                                if gap.startIndex < doc.splitRows.count {
+                                    let row = doc.splitRows[gap.startIndex]
+                                    let next = DiffScrollAnchor(newLine: row.right?.newNumber, oldLine: row.left?.oldNumber)
+                                    if scrollAnchor != next { scrollAnchor = next }
+                                }
+                                return
+                            case .thread:
+                                continue
                             }
                         }
                     }
-                    .font(.system(size: codeFontSize, design: .monospaced))
+                    .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                        await restoreSplitScroll(doc: doc, proxy: proxy)
+                    }
                 }
             }
+        }
+    }
+
+    private func restoreSplitScroll(doc: DiffDocument, proxy: ScrollViewProxy) async {
+        guard let anchor = scrollAnchor, anchor.primaryLine != nil else { return }
+        let autoExpanded = autoExpandedSplitGapIds(doc)
+        guard let resolved = DiffAnchorResolver.resolveSplit(
+            anchor: anchor,
+            in: doc,
+            expandAll: expandAllUnchanged,
+            expandedGapIds: expandedGapIds.union(autoExpanded)
+        ) else { return }
+
+        isRestoringScroll = true
+        defer {
+            Task {
+                try? await Task.sleep(for: .milliseconds(140))
+                isRestoringScroll = false
+            }
+        }
+        if let gapId = resolved.gapToExpand {
+            expandedGapIds.insert(gapId)
+            try? await Task.sleep(for: .milliseconds(60))
+        } else {
+            await Task.yield()
+        }
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo("split-row-\(resolved.rowId)", anchor: .top)
+        if resolved.isApproximate, let line = resolved.resolvedLine {
+            withAnimation { anchorNotice = "已定位至最接近的第 \(line) 行" }
         }
     }
 
@@ -717,6 +1018,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                             .frame(width: halfWidth, alignment: .leading)
                         }
                         .fixedSize(horizontal: false, vertical: true)
+                        .id("split-row-\(row.id)")
                     }
                 }
             } else {
@@ -729,6 +1031,7 @@ struct DiffViewer<HeaderTrailing: View>: View {
                                     segments: row.leftSegments,
                                     isRightSide: false
                                 )
+                                .id("split-row-\(row.id)")
                             }
                         }
                         .frame(minWidth: halfWidth, alignment: .leading)
@@ -854,29 +1157,62 @@ struct DiffViewer<HeaderTrailing: View>: View {
             }
 
             let contentWidth = fullContentWidth
-            ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    fileHeaderThreads
-                    if let adapter = threadAdapter, !doc.isDeletedFilePreview, !adapter.leftOnlyThreads.isEmpty {
-                        ForEach(adapter.leftOnlyThreads) { thread in
-                            inlineThreadCard(thread)
-                        }
-                    }
-                    ForEach(doc.fullFileLines) { line in
-                        fullFileLineRow(line, isDeletedPreview: doc.isDeletedFilePreview, contentWidth: contentWidth)
-                        if let adapter = threadAdapter {
-                            let anchored = doc.isDeletedFilePreview
-                                ? adapter.leftThreads(at: line.lineNumber)
-                                : adapter.rightThreads(at: line.lineNumber)
-                            ForEach(anchored) { thread in
+            ScrollViewReader { proxy in
+                ScrollView(wordWrap ? [.vertical] : [.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        fileHeaderThreads
+                        if let adapter = threadAdapter, !doc.isDeletedFilePreview, !adapter.leftOnlyThreads.isEmpty {
+                            ForEach(adapter.leftOnlyThreads) { thread in
                                 inlineThreadCard(thread)
                             }
                         }
+                        ForEach(doc.fullFileLines) { line in
+                            fullFileLineRow(line, isDeletedPreview: doc.isDeletedFilePreview, contentWidth: contentWidth)
+                                .id(line.lineNumber)
+                            if let adapter = threadAdapter {
+                                let anchored = doc.isDeletedFilePreview
+                                    ? adapter.leftThreads(at: line.lineNumber)
+                                    : adapter.rightThreads(at: line.lineNumber)
+                                ForEach(anchored) { thread in
+                                    inlineThreadCard(thread)
+                                }
+                            }
+                        }
                     }
+                    .scrollTargetLayout()
+                    .frame(width: contentWidth, alignment: .leading)
+                    .font(.system(size: codeFontSize, design: .monospaced))
                 }
-                .frame(width: contentWidth, alignment: .leading)
-                .font(.system(size: codeFontSize, design: .monospaced))
+                .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.01) { visibleIds in
+                    guard isAnchorTrackingEnabled, !isRestoringScroll, let topLine = visibleIds.min() else { return }
+                    let next = doc.isDeletedFilePreview
+                        ? DiffScrollAnchor(newLine: nil, oldLine: topLine)
+                        : DiffScrollAnchor(newLine: topLine, oldLine: nil)
+                    if scrollAnchor != next { scrollAnchor = next }
+                }
+                .task(id: RestoreKey(mode: effectiveMode, docReady: true, trigger: anchorRestoreTrigger)) {
+                    await restoreFullScroll(doc: doc, proxy: proxy)
+                }
             }
+        }
+    }
+
+    private func restoreFullScroll(doc: DiffDocument, proxy: ScrollViewProxy) async {
+        guard let anchor = scrollAnchor, anchor.primaryLine != nil else { return }
+        guard let resolved = DiffAnchorResolver.resolveFull(anchor: anchor, in: doc) else { return }
+
+        isRestoringScroll = true
+        defer {
+            Task {
+                try? await Task.sleep(for: .milliseconds(140))
+                isRestoringScroll = false
+            }
+        }
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo(resolved.lineNumber, anchor: .top)
+        if resolved.isApproximate {
+            withAnimation { anchorNotice = "已定位至最接近的第 \(resolved.lineNumber) 行" }
         }
     }
 
@@ -1108,6 +1444,9 @@ extension DiffViewer where HeaderTrailing == EmptyView {
         originalPath: String? = nil,
         threadAdapter: DiffThreadAdapter? = nil,
         mode: Binding<DiffDisplayMode>,
+        scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil),
+        isAnchorTrackingEnabled: Bool = true,
+        anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true
     ) {
@@ -1119,6 +1458,9 @@ extension DiffViewer where HeaderTrailing == EmptyView {
             originalPath: originalPath,
             threadAdapter: threadAdapter,
             mode: mode,
+            scrollAnchor: scrollAnchor,
+            isAnchorTrackingEnabled: isAnchorTrackingEnabled,
+            anchorRestoreTrigger: anchorRestoreTrigger,
             showHeaderBar: showHeaderBar,
             showModePickerInHeader: showModePickerInHeader,
             headerTrailing: { EmptyView() }

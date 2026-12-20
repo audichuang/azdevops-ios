@@ -36,9 +36,10 @@ struct CommitDiff: View {
     let browser: CodeBrowser
     let change: ChangeEntry
     @State private var diffMode: DiffDisplayMode = PRLaunchConfig.current.diffMode ?? .inline
+    @State private var scrollAnchor: DiffScrollAnchor?
 
     var body: some View {
-        CommitDiffPane(browser: browser, change: change, diffMode: $diffMode)
+        CommitDiffPane(browser: browser, change: change, diffMode: $diffMode, scrollAnchor: $scrollAnchor)
             .navigationTitle(change.fileName.isEmpty ? "檔案差異" : change.fileName)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -111,6 +112,9 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
     let browser: CodeBrowser
     let change: ChangeEntry
     @Binding var diffMode: DiffDisplayMode
+    var scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil)
+    var isAnchorTrackingEnabled: Bool = true
+    var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
@@ -121,6 +125,9 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
         browser: CodeBrowser,
         change: ChangeEntry,
         diffMode: Binding<DiffDisplayMode>,
+        scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil),
+        isAnchorTrackingEnabled: Bool = true,
+        anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true,
         @ViewBuilder headerTrailing: @escaping () -> HeaderTrailing
@@ -128,6 +135,9 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
         self.browser = browser
         self.change = change
         self._diffMode = diffMode
+        self.scrollAnchor = scrollAnchor
+        self.isAnchorTrackingEnabled = isAnchorTrackingEnabled
+        self.anchorRestoreTrigger = anchorRestoreTrigger
         self.showHeaderBar = showHeaderBar
         self.showModePickerInHeader = showModePickerInHeader
         self.headerTrailing = headerTrailing
@@ -156,6 +166,9 @@ struct CommitDiffPane<HeaderTrailing: View>: View {
                     originalPath: change.originalPath,
                     threadAdapter: nil,
                     mode: $diffMode,
+                    scrollAnchor: scrollAnchor,
+                    isAnchorTrackingEnabled: isAnchorTrackingEnabled,
+                    anchorRestoreTrigger: anchorRestoreTrigger,
                     showHeaderBar: showHeaderBar,
                     showModePickerInHeader: showModePickerInHeader,
                     headerTrailing: headerTrailing
@@ -224,6 +237,9 @@ extension CommitDiffPane where HeaderTrailing == EmptyView {
         browser: CodeBrowser,
         change: ChangeEntry,
         diffMode: Binding<DiffDisplayMode>,
+        scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil),
+        isAnchorTrackingEnabled: Bool = true,
+        anchorRestoreTrigger: Int = 0,
         showHeaderBar: Bool = true,
         showModePickerInHeader: Bool = true
     ) {
@@ -231,6 +247,9 @@ extension CommitDiffPane where HeaderTrailing == EmptyView {
             browser: browser,
             change: change,
             diffMode: diffMode,
+            scrollAnchor: scrollAnchor,
+            isAnchorTrackingEnabled: isAnchorTrackingEnabled,
+            anchorRestoreTrigger: anchorRestoreTrigger,
             showHeaderBar: showHeaderBar,
             showModePickerInHeader: showModePickerInHeader,
             headerTrailing: { EmptyView() }

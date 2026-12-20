@@ -13,6 +13,7 @@ struct PullRequestDetailView: View {
     @State private var pushedFilePath: String?
     @State private var diffMode: DiffDisplayMode
     @State private var isFullScreen = false
+    @State private var scrollAnchors: [String: DiffScrollAnchor] = [:]
     @State private var appliedLaunchHooks = false
     @State private var composer: CommentTarget?
     @State private var showComplete = false
@@ -46,7 +47,7 @@ struct PullRequestDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .navigationDestination(item: $pushedFilePath) { filePath in
-            PRFileDiffScreen(model: model, initialPath: filePath, diffMode: $diffMode)
+            PRFileDiffScreen(model: model, initialPath: filePath, diffMode: $diffMode, scrollAnchors: $scrollAnchors)
         }
         .task { await reload() }
         .onChange(of: model.loading) { _, isLoading in
@@ -113,7 +114,8 @@ struct PullRequestDetailView: View {
                     model: model,
                     selectedFilePath: $selectedFilePath,
                     diffMode: $diffMode,
-                    isFullScreen: $isFullScreen
+                    isFullScreen: $isFullScreen,
+                    scrollAnchors: $scrollAnchors
                 )
             }
         }

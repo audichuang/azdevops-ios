@@ -8,12 +8,14 @@ struct PRFilesWorkspaceView: View {
     @Binding var selectedFilePath: String?
     @Binding var diffMode: DiffDisplayMode
     @Binding var isFullScreen: Bool
+    @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
     @State private var collapsedFolders: Set<String> = []
     @State private var showFileTree = true
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
+    @State private var fullScreenExitCount = 0
 
     private var orderedFiles: [ChangeEntry] { model.orderedFiles }
     private var navigator: PRFileNavigator { PRFileNavigator(orderedFiles: orderedFiles, selectedPath: selectedFilePath) }
@@ -47,12 +49,15 @@ struct PRFilesWorkspaceView: View {
         .sheet(isPresented: $showSubmitReview) {
             SubmitReviewSheet(model: model)
         }
-        .fullScreenCover(isPresented: $isFullScreen) {
+        .fullScreenCover(isPresented: $isFullScreen, onDismiss: {
+            fullScreenExitCount += 1
+        }) {
             PRFullScreenDiffCover(
                 model: model,
                 selectedFilePath: $selectedFilePath,
                 diffMode: $diffMode,
-                isPresented: $isFullScreen
+                isPresented: $isFullScreen,
+                scrollAnchors: $scrollAnchors
             )
         }
     }
@@ -117,6 +122,9 @@ struct PRFilesWorkspaceView: View {
                 change: change,
                 diffMode: $diffMode,
                 composer: $composer,
+                scrollAnchor: anchorBinding(for: change.displayPath),
+                isAnchorTrackingEnabled: !isFullScreen,
+                anchorRestoreTrigger: fullScreenExitCount,
                 showHeaderBar: true,
                 showModePickerInHeader: true
             ) {
@@ -252,6 +260,13 @@ struct PRFilesWorkspaceView: View {
         if let next = navigator.nextPath { selectedFilePath = next }
     }
 
+    private func anchorBinding(for path: String) -> Binding<DiffScrollAnchor?> {
+        Binding(
+            get: { scrollAnchors[path] },
+            set: { scrollAnchors[path] = $0 }
+        )
+    }
+
     private func ensureSelection() {
         guard !orderedFiles.isEmpty else {
             selectedFilePath = nil
@@ -266,11 +281,12 @@ struct PRFilesWorkspaceView: View {
 
 // MARK: - Full-Screen Diff Cover
 
-private struct PRFullScreenDiffCover: View {
+struct PRFullScreenDiffCover: View {
     let model: PullRequestDetailModel
     @Binding var selectedFilePath: String?
     @Binding var diffMode: DiffDisplayMode
     @Binding var isPresented: Bool
+    @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
     @State private var composer: CommentTarget?
@@ -289,6 +305,10 @@ private struct PRFullScreenDiffCover: View {
                         change: change,
                         diffMode: $diffMode,
                         composer: $composer,
+                        scrollAnchor: Binding(
+                            get: { scrollAnchors[change.displayPath] },
+                            set: { scrollAnchors[change.displayPath] = $0 }
+                        ),
                         showHeaderBar: true,
                         showModePickerInHeader: false
                     ) {
@@ -458,16 +478,23 @@ struct PRFileDiffScreen: View {
     let model: PullRequestDetailModel
     let initialPath: String
     @Binding var diffMode: DiffDisplayMode
+    @Binding var scrollAnchors: [String: DiffScrollAnchor]
 
     @Environment(Session.self) private var session
     @State private var currentPath: String
     @State private var composer: CommentTarget?
     @State private var showSubmitReview = false
 
-    init(model: PullRequestDetailModel, initialPath: String, diffMode: Binding<DiffDisplayMode>) {
+    init(
+        model: PullRequestDetailModel,
+        initialPath: String,
+        diffMode: Binding<DiffDisplayMode>,
+        scrollAnchors: Binding<[String: DiffScrollAnchor]> = .constant([:])
+    ) {
         self.model = model
         self.initialPath = initialPath
         self._diffMode = diffMode
+        self._scrollAnchors = scrollAnchors
         _currentPath = State(initialValue: initialPath)
     }
 
@@ -483,6 +510,10 @@ struct PRFileDiffScreen: View {
                     change: change,
                     diffMode: $diffMode,
                     composer: $composer,
+                    scrollAnchor: Binding(
+                        get: { scrollAnchors[change.displayPath] },
+                        set: { scrollAnchors[change.displayPath] = $0 }
+                    ),
                     showHeaderBar: true,
                     showModePickerInHeader: true
                 ) {
@@ -551,6 +582,9 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
     let change: ChangeEntry
     @Binding var diffMode: DiffDisplayMode
     @Binding var composer: CommentTarget?
+    var scrollAnchor: Binding<DiffScrollAnchor?> = .constant(nil)
+    var isAnchorTrackingEnabled: Bool = true
+    var anchorRestoreTrigger: Int = 0
     var showHeaderBar: Bool = true
     var showModePickerInHeader: Bool = true
     @ViewBuilder var headerTrailing: () -> HeaderTrailing
@@ -584,6 +618,9 @@ private struct PRFileDiffPane<HeaderTrailing: View>: View {
                         originalPath: change.originalPath,
                         threadAdapter: threadAdapter,
                         mode: $diffMode,
+                        scrollAnchor: scrollAnchor,
+                        isAnchorTrackingEnabled: isAnchorTrackingEnabled,
+                        anchorRestoreTrigger: anchorRestoreTrigger,
                         showHeaderBar: showHeaderBar,
                         showModePickerInHeader: showModePickerInHeader,
                         headerTrailing: headerTrailing
